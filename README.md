@@ -34,3 +34,7 @@
 ## 许可
 
 源码采用 [MIT](LICENSE) 许可，原创空白卡片版式采用 CC0 1.0。随附协会标志的署名、来源和许可见[素材说明](QSLStudio/ASSETS.txt)。
+
+## 开发协作
+
+项目由 BD3QWS 发起和维护，OpenAI Codex 参与代码实现、测试和发布准备。
