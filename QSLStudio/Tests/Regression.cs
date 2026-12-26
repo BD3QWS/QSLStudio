@@ -21,6 +21,22 @@ namespace QslStudio
             string root=Path.Combine(Path.GetTempPath(),"qsl-test-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try {
+                var storage = new UserStorage(Path.Combine(root,"test.xml"),new StorageLocations(root,root),root);
+                Check(storage.ReadAppearance()==Appearance.System,"default system appearance");
+                var sample=Templates.Create(Templates.Keys[0]);
+                string print=Path.Combine(root,"color.pdf");
+                Ui.ApplyAppearance(Appearance.Light);
+                CardOutput.SavePdf(sample,new[]{0,1},print);
+                byte[] baseline=File.ReadAllBytes(print);
+                foreach(Appearance mode in new[]{Appearance.Dark,Appearance.Light,Appearance.System}) {
+                    storage.SaveAppearance(mode);
+                    var reopened = new UserStorage(Path.Combine(root,"test.xml"),new StorageLocations(root,root),root);
+                    Ui.ApplyAppearance(reopened.ReadAppearance());
+                    Check(Ui.Mode==mode && (mode==Appearance.System || Ui.Dark==(mode==Appearance.Dark)), "appearance "+mode);
+                    CardOutput.SavePdf(sample,new[]{0,1},print);
+                    if(!System.Linq.Enumerable.SequenceEqual(baseline,File.ReadAllBytes(print))) throw new Exception("PDF changed with theme");
+                }
+                Check(true,"PDF theme independence");
                 string file=Path.Combine(root,"log.adi");
                 foreach (Encoding enc in new Encoding[]{new UTF8Encoding(false), Encoding.GetEncoding(936)}) {
                     foreach(int len in new[]{2,enc.GetByteCount("通联")}) {

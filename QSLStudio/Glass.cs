@@ -118,18 +118,33 @@ namespace QslStudio
         protected GlassForm()
         {
             BackColor = Ui.ChromeBg;
+            ForeColor = Ui.Ink;
             SetStyle(Glass.Buffered, true);
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            RefreshCaption();
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            Ui.PrepareWindow(this);
+        }
+
+        internal void RefreshCaption()
+        {
+            if (!IsHandleCreated) return;
             var windows = Environment.OSVersion.Version;
             if (windows.Major < 10 || windows.Build < 22000 || SystemInformation.HighContrast) return;
             int caption = ColorTranslator.ToWin32(Ui.ChromeBg);
             int text = ColorTranslator.ToWin32(Ui.Ink);
             try
             {
+                int dark = Ui.Dark ? 1 : 0;
+                DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
                 DwmSetWindowAttribute(Handle, DwmCaptionColor, ref caption, sizeof(int));
                 DwmSetWindowAttribute(Handle, DwmTextColor, ref text, sizeof(int));
                 if (windows.Build >= 22621)
@@ -153,7 +168,7 @@ namespace QslStudio
     internal class GlassPanel : SurfacePanel
     {
         private Bitmap frost;
-        internal GlassPanel() { BackColor = Color.FromArgb(249, 250, 252); }
+        internal GlassPanel() { BackColor = Ui.Hover; }
 
         internal void Sample(Bitmap canvas, Rectangle viewport, Glass.BlurBuffer blur, Action<Graphics> render = null)
         {
@@ -204,7 +219,7 @@ namespace QslStudio
                         GraphicsUnit.Pixel, attributes);
                 }
             }
-            using (var milk = new SolidBrush(Color.FromArgb(175, Color.White)))
+            using (var milk = new SolidBrush(Ui.Dark ? Color.FromArgb(225, 37, 42, 51) : Color.FromArgb(175, Color.White)))
                 g.FillRectangle(milk, -x, -y, Width, Height);
         }
 
@@ -234,12 +249,12 @@ namespace QslStudio
                             g.FillPath(texture, shape);
                         }
                     else using (var desk = new SolidBrush(Ui.CanvasDesk)) g.FillPath(desk, shape);
-                    using (var milk = new SolidBrush(Color.FromArgb(175, Color.White))) g.FillPath(milk, shape);
+                    using (var milk = new SolidBrush(Ui.Dark ? Color.FromArgb(225, 37, 42, 51) : Color.FromArgb(175, Color.White))) g.FillPath(milk, shape);
                 }
             }
             Ui.Block(g, edge, Color.Transparent, Color.FromArgb(22, 15, 23, 42), radius);
             using (var path = Ui.Round(RectangleF.Inflate(edge, -1, -1), radius - 1))
-            using (var light = new LinearGradientBrush(edge, Color.FromArgb(230, Color.White), Color.FromArgb(60, Color.White), 45f))
+            using (var light = new LinearGradientBrush(edge, Color.FromArgb(Ui.Dark ? 38 : 230, Color.White), Color.FromArgb(Ui.Dark ? 8 : 60, Color.White), 45f))
             using (var pen = new Pen(light, 1)) g.DrawPath(pen, path);
         }
 
@@ -302,7 +317,7 @@ namespace QslStudio
             var rect = Slider();
             rect.Offset(-x, -y);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Ui.Block(g, RectangleF.Inflate(rect, -1, -1), Color.FromArgb(245, Color.White), Ui.Border, Ui.P(Ui.ControlRadius));
+            Ui.Block(g, RectangleF.Inflate(rect, -1, -1), Color.FromArgb(245, Ui.Surface), Ui.Border, Ui.P(Ui.ControlRadius));
         }
 
         protected override void Dispose(bool disposing)

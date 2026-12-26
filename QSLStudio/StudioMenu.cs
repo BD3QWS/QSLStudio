@@ -36,6 +36,7 @@ namespace QslStudio
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Glyph.Draw(g, icon, new RectangleF(PointF.Empty, image.Size), useSurface ? Ui.Quiet : SystemColors.MenuText);
             }
+            image.Tag = icon;
             icons.Add(image);
             Items.Add(text, image, (sender, e) => command());
         }
@@ -106,8 +107,11 @@ namespace QslStudio
 
             protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e)
             {
-                if (e.Image != null)
-                    e.Graphics.DrawImageUnscaled(e.Image, Ui.P(12), (e.Item.Height - e.Image.Height) / 2);
+                if (e.Image == null) return;
+                var glyph = e.Image.Tag as string;
+                int top = (e.Item.Height - e.Image.Height) / 2;
+                if (glyph == null) e.Graphics.DrawImageUnscaled(e.Image, Ui.P(12), top);
+                else Glyph.Draw(e.Graphics, glyph, new RectangleF(Ui.P(12),top,e.Image.Width,e.Image.Height),Ui.Quiet);
             }
 
             protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)

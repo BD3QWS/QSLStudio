@@ -32,6 +32,7 @@ namespace QslStudio
             {
                 recoveryTimer.Dispose();
                 imageOwners.Dispose();
+                if (themeMenu != null) themeMenu.Dispose();
                 overflowMenu.Dispose();
                 tips.Dispose();
                 if (manual != null) manual.Dispose();
@@ -246,6 +247,7 @@ namespace QslStudio
                 fileMenu.AddCommand("导出回邮地址标签…", "export", ExportAddressSheet);
                 fileMenu.AddCommand("套印通联资料…", "export", ExportOverprint);
                 fileMenu.Items.Add(new ToolStripSeparator());
+                fileMenu.AddCommand("外观…", "grid", ShowAppearance);
                 fileMenu.AddCommand("用户手册", "help", Help);
             }
             fileMenu.Show(moreBtn, new Point(0, moreBtn.Height + Ui.P(4)));

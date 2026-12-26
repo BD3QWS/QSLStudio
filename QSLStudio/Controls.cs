@@ -6,18 +6,9 @@ using System.Windows.Forms;
 
 namespace QslStudio
 {
-    internal static class Ui
+    internal static partial class Ui
     {
         internal const TextFormatFlags PaintText = TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.PreserveGraphicsTranslateTransform;
-        internal static readonly Color ChromeBg = Color.FromArgb(236, 239, 243),
-            CanvasDesk = Color.FromArgb(236, 239, 243), Surface = Color.White,
-            SubtleBg = Color.FromArgb(234, 237, 241), Border = Color.FromArgb(220, 223, 228),
-            BorderStrong = Color.FromArgb(184, 192, 204), Elevation = Color.FromArgb(207, 213, 223),
-            Ink = Color.FromArgb(29, 29, 31), Quiet = Color.FromArgb(75, 85, 99), Disabled = Color.FromArgb(156, 163, 175),
-            Accent = Color.FromArgb(0, 122, 255), AccentHover = Color.FromArgb(10, 102, 230),
-            AccentPressed = Color.FromArgb(5, 89, 200), Tint = Color.FromArgb(235, 243, 252),
-            Hover = Color.FromArgb(249, 250, 251), Pressed = Color.FromArgb(240, 242, 245),
-            GhostHover = Color.FromArgb(229, 232, 236), White = Surface, Line = Border;
         internal const int ControlRadius = 10, IslandInset = 6, IslandRadius = ControlRadius + IslandInset;
         internal static float Scale = 1;
         private static string face = "Tahoma";
@@ -58,7 +49,6 @@ namespace QslStudio
                 if (border.A != 0) using (var pen = new Pen(border, 1f)) g.DrawPath(pen, p);
             }
         }
-        internal static readonly Color InputBg = Color.FromArgb(248, 250, 252);
         internal static void WatchInput(Control outer, Control inner)
         {
             EventHandler refresh = delegate { outer.Invalidate(); };
@@ -78,7 +68,7 @@ namespace QslStudio
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var bounds = new RectangleF(1, 1, control.Width - 2, control.Height - 2);
             bool hot = control.ClientRectangle.Contains(control.PointToClient(Cursor.Position));
-            Block(g, bounds, focused ? Surface : InputBg, hot ? Color.FromArgb(148, 163, 184) : Color.FromArgb(203, 213, 225), P(8));
+            Block(g, bounds, focused ? Surface : InputBg, hot ? InputHot : InputLine, P(8));
             if (focused)
                 using (var path = Round(bounds, P(8)))
                 using (var glow = new Pen(Accent, P(2))) g.DrawPath(glow, path);
@@ -172,18 +162,18 @@ namespace QslStudio
             Glass.Background(this, g);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             bool segment = Parent is SegmentedControl;
-            Color fore = !Enabled ? Ui.Disabled : Primary ? Ui.White : Chosen && !segment ? Ui.Accent : Ui.Ink;
+            Color fore = !Enabled ? Ui.Disabled : Primary ? Color.White : Chosen && !segment ? Ui.Accent : Ui.Ink;
             var bounds = new RectangleF(1, 1, Width - 2, Height - 2);
             int radius = Ui.P(Ui.ControlRadius);
             float inset = Math.Max(0, intensity - .65f) * Ui.Scale * 3;
             bounds.Inflate(-inset, -inset);
             if (Primary)
             {
-                Ui.Block(g, bounds, Enabled ? Ui.Accent : Ui.SubtleBg, Color.Transparent, radius);
+                Ui.Block(g, bounds, Enabled ? Ui.PrimaryFill : Ui.SubtleBg, Color.Transparent, radius);
                 if (Enabled && intensity > 0)
                     Ui.Block(g, bounds, Color.FromArgb((int)(255 * intensity), down ? Ui.AccentPressed : Ui.AccentHover), Color.Transparent, radius);
                 if (Width > 2 * radius)
-                    using (var pen = new Pen(Color.FromArgb(112, Ui.White)))
+                    using (var pen = new Pen(Color.FromArgb(112, Color.White)))
                         g.DrawLine(pen, radius, bounds.Top + 1, Width - radius, bounds.Top + 1);
             }
             else if (Chosen && !segment)
@@ -193,7 +183,7 @@ namespace QslStudio
             else if (Enabled && intensity > 0 && !segment)
                 Ui.Block(g, bounds, Color.FromArgb((int)(230 * intensity), Ui.Surface), Color.Transparent, radius);
             if (Focused && ShowFocusCues)
-                Ui.Block(g, RectangleF.Inflate(bounds, -2, -2), Color.Transparent, Primary ? Ui.White : Ui.Accent, radius);
+                Ui.Block(g, RectangleF.Inflate(bounds, -2, -2), Color.Transparent, Primary ? Color.White : Ui.Accent, radius);
             Font caption = segment && Chosen ? Ui.F(13, true) : Font;
             int ix = string.IsNullOrEmpty(IconKey) ? 0 : Ui.P(16);
             int gap = ix != 0 && Text.Length != 0 ? Ui.P(6) : 0;
@@ -685,7 +675,7 @@ namespace QslStudio
             if (selected != null && selected.Side == Side && !selected.Hidden)
             {
                 var b = ScreenBox(selected.Bounds);
-                using (var bg = new Pen(Ui.White, Ui.P(3))) g.DrawRectangle(bg, b.X, b.Y, b.Width, b.Height);
+                using (var bg = new Pen(Color.White, Ui.P(3))) g.DrawRectangle(bg, b.X, b.Y, b.Width, b.Height);
                 using (var pen = new Pen(Ui.Accent, Ui.P(1))) g.DrawRectangle(pen, b.X, b.Y, b.Width, b.Height);
                 using (var pen = new Pen(Ui.Accent, Ui.Scale))
                     for (int i = 0; i < 4; i++)

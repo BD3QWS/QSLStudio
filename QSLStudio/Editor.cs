@@ -55,6 +55,8 @@ namespace QslStudio
         {
             this.storage = storage ?? UserStorage.ForUser();
             materialEditor = artwork != null;
+            if (!materialEditor) Ui.ApplyAppearance(this.storage.ReadAppearance());
+            BackColor = Ui.ChromeBg; ForeColor = Ui.Ink;
             Text = materialEditor ? "特殊材质卡面编辑" : "QSL 卡片工坊";
             AutoScaleMode = AutoScaleMode.None;
             Font = Ui.F(13, false);
@@ -279,6 +281,7 @@ namespace QslStudio
             projectStatus = L(footer, "", 11, true, Ui.Ink);
             tipsStatus = L(footer, "", 11, false, Ui.Quiet);
             storageBtn = B(footer, "存储位置", "", EditStorage, "选择台站资料和缓存目录");
+            themeButton = B(footer, "外观", "", ShowAppearance, "跟随系统、浅色或深色");
             aboutBtn = B(footer, "用户手册", "help", Help, "查看操作说明和快捷键（F1）");
         }
 
@@ -507,8 +510,8 @@ namespace QslStudio
         private int FooterButtonsWidth()
         {
             int width = 12;
-            foreach (var button in new[] { storageBtn, aboutBtn })
-                if (button == aboutBtn || hasDocument) width += Ui.TextWidth(button.Text, button.Font) + (button == aboutBtn ? 40 : 24);
+            foreach (var button in new[] { themeButton, storageBtn, aboutBtn })
+                if (button != storageBtn || hasDocument) width += Ui.TextWidth(button.Text, button.Font) + (button == aboutBtn ? 40 : 24);
             return width;
         }
 
@@ -528,7 +531,7 @@ namespace QslStudio
             Ui.Put(projectStatus, hintStart, 0, statusWidth, foot);
             Ui.Put(tipsStatus, hintStart + statusWidth, 0, Math.Max(0,inner - hintStart - statusWidth - FooterButtonsWidth()), foot);
             int edge = inner - 6;
-            foreach (var button in new[] { aboutBtn, storageBtn })
+            foreach (var button in new[] { aboutBtn, storageBtn, themeButton })
             {
                 if (button == storageBtn && !hasDocument) continue;
                 int width = Ui.TextWidth(button.Text, button.Font) + (button == aboutBtn ? 40 : 24);

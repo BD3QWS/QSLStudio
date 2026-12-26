@@ -4,8 +4,8 @@
 
 ## 下载与安装
 
-- [Windows x86 安装包](https://github.com/BD3QWS/QSLStudio/releases/download/v1.12.0/QSLStudio-1.12.0-Setup-x86.exe)
-- [SHA-256 校验文件](https://github.com/BD3QWS/QSLStudio/releases/download/v1.12.0/QSLStudio-1.12.0-Setup-x86.exe.sha256)
+- [Windows x86 安装包](https://github.com/BD3QWS/QSLStudio/releases/download/v1.12.1/QSLStudio-1.12.1-Setup-x86.exe)
+- [SHA-256 校验文件](https://github.com/BD3QWS/QSLStudio/releases/download/v1.12.1/QSLStudio-1.12.1-Setup-x86.exe.sha256)
 - [发行版与更新说明](https://github.com/BD3QWS/QSLStudio/releases)
 
 主要使用环境为 Windows 10 和 Windows 11。安装程序需要管理员确认，目前未签名。Windows XP SP3 与 .NET Framework 4.0 是旧系统构建目标，本版本在 Windows 11 上验证。
@@ -14,6 +14,7 @@
 
 ## 主要功能
 
+- 通过窗口右下角「外观」切换跟随系统、浅色或深色，选择会自动保存。界面外观不影响卡片颜色和打印输出。
 - 18 套双面模板，支持自定义成品尺寸、文字和图层编辑、底图裁切与自由绘制。
 - 输出供厂家印刷的留空底版。成品卡可按原尺寸套印通联资料，并以毫米为单位校准位置。
 - 导出矢量 PDF、PNG、JPG，支持 2 或 3 mm 出血、裁切线和直接打印。支持导入并筛选 ADIF 日志，以及保存可继续编辑的 `.qslcard` 工程。

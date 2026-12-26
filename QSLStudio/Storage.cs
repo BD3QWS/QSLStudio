@@ -53,6 +53,22 @@ namespace QslStudio
             return new UserStorage(settings, new StorageLocations(data, Path.Combine(data, "Cache")), AppDomain.CurrentDomain.BaseDirectory);
         }
 
+        private string AppearanceFile { get { return Path.Combine(Path.GetDirectoryName(preferences),"appearance.txt"); } }
+        internal Appearance ReadAppearance()
+        {
+            try {
+                string choice=File.ReadAllText(AppearanceFile).Trim();
+                if (choice=="Dark") return Appearance.Dark;
+                if (choice=="Light") return Appearance.Light;
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            return Appearance.System;
+        }
+        internal void SaveAppearance(Appearance mode)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(preferences));
+            byte[] data=System.Text.Encoding.ASCII.GetBytes(mode.ToString());
+            Files.Atomic(AppearanceFile,stream=>stream.Write(data,0,data.Length));
+        }
         private string GuideMarker { get { return Path.Combine(Path.GetDirectoryName(preferences), "guide-dismissed"); } }
         internal bool GuideDismissed { get { return File.Exists(GuideMarker); } }
 
@@ -138,7 +154,7 @@ namespace QslStudio
             if (!Same(current.Stations, Defaults.Stations) || !Same(current.Logos, Defaults.Logos))
                 CollectApplicationFiles(current, files);
 
-            string[] settings = { GuideMarker, preferences };
+            string[] settings = { GuideMarker, AppearanceFile, preferences };
             foreach (string file in files)
                 RequirePhysicalPath(file);
             foreach (string file in settings)

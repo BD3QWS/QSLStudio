@@ -6,9 +6,9 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("QSL 卡片工坊")]
 [assembly: AssemblyDescription("业余无线电双面通联确认卡编辑器")]
 [assembly: AssemblyProduct("QSL 卡片工坊")]
-[assembly: AssemblyVersion("1.12.0.0")]
-[assembly: AssemblyFileVersion("1.12.0.0")]
-[assembly: AssemblyInformationalVersion("1.12.0")]
+[assembly: AssemblyVersion("1.12.1.0")]
+[assembly: AssemblyFileVersion("1.12.1.0")]
+[assembly: AssemblyInformationalVersion("1.12.1")]
 [assembly: TargetFramework(".NETFramework,Version=v4.0", FrameworkDisplayName = ".NET Framework 4")]
 
 namespace QslStudio

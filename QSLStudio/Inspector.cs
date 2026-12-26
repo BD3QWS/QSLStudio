@@ -73,7 +73,7 @@ namespace QslStudio
             if (layer == null) return;
             Graphics g = e.Graphics;
             var row = e.Bounds;
-            g.FillRectangle(Brushes.White, row);
+            using (var fill = new SolidBrush(Ui.Surface)) g.FillRectangle(fill, row);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             int y = row.Top + (row.Height - Ui.P(16)) / 2;
             if ((e.State & DrawItemState.Selected) != 0)
@@ -365,7 +365,7 @@ namespace QslStudio
             var frame = l.PictureBounds(crop);
             float widthPixels = crop.Width * l.Image.Bitmap.Width, heightPixels = crop.Height * l.Image.Bitmap.Height;
             int dpi = (int)Math.Round(254 * Math.Min(widthPixels / frame.Width, heightPixels / frame.Height));
-            picHint.ForeColor = dpi < 150 ? Color.FromArgb(159,70,12) : Ui.Quiet;
+            picHint.ForeColor = dpi < 150 ? Ui.Warning : Ui.Quiet;
             picHint.Text = dpi < 150 ? "仅 " + dpi + " DPI，低于 150 DPI。建议缩小图片或更换原图。" : dpi >= 300 ? "当前尺寸可满足 300 DPI。" : "按当前尺寸约 " + dpi + " DPI。印刷时建议缩小或换高清原图。";
         }
         private void ElementColor()

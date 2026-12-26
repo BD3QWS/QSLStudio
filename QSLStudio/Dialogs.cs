@@ -256,7 +256,7 @@ namespace QslStudio
             Ui.Put(marks,169,221,94,29); Ui.Put(black,268,221,176,29);
             overprintHint = LabelAt(this, "将已填写的通联资料导出为同尺寸单面 PDF。可在预览中选择卡面，并校准套印位置。",
                 23, 130, 414, 69, 13, false, Ui.Ink);
-            if (card.IsDemo) LabelAt(this, "旧版样卡。发卡前请核对通联资料。", 22, 250, 423, 19, 11, true, Color.FromArgb(130, 72, 34));
+            if (card.IsDemo) LabelAt(this, "旧版样卡。发卡前请核对通联资料。", 22, 250, 423, 19, 11, true, Ui.Warning);
 
             const int y = 271;
             ButtonAt(this, "PCB / 特殊材质…", "pcb", 22, y, 154, 36,
@@ -421,7 +421,7 @@ namespace QslStudio
             rows.Add(entry);
             list.Controls.Add(entry.Row);
             var line = Ui.Panel(Ui.Line); entry.Row.Controls.Add(line); Ui.Put(line, 8, 73, rowWidth - 16, 1);
-            entry.Preview = new PictureBox { BackColor = Ui.White, SizeMode = PictureBoxSizeMode.Zoom,
+            entry.Preview = new PictureBox { BackColor = Color.White, SizeMode = PictureBoxSizeMode.Zoom,
                 Cursor = Cursors.Hand, AccessibleName = source.Title + " 标志预览" };
             entry.Row.Controls.Add(entry.Preview); Ui.Put(entry.Preview, 8, 5, 66, 64);
             entry.Preview.Click += delegate { RequestLogo(entry, true); };
@@ -563,7 +563,7 @@ namespace QslStudio
             int h = (int)Math.Round(ClientSize.Height / Ui.Scale);
             int previewSize = h - 189;
             LabelAt(this, "CRAC 圆章加呼号", 21, 12, 338, 36, 19, true, Ui.Ink);
-            preview = new PictureBox { BackColor = Ui.White, SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "圆章和呼号预览" };
+            preview = new PictureBox { BackColor = Color.White, SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "圆章和呼号预览" };
             Controls.Add(preview); Ui.Put(preview, (382 - previewSize) / 2, 57, previewSize, previewSize);
             LabelAt(this, "本台呼号", 22, h - 122, 98, 26, 12, true, Ui.Ink);
             call = new InputBox("本台呼号", false);
@@ -715,7 +715,7 @@ namespace QslStudio
             var bounds = e.Bounds;
             if (selected)
                 Ui.Block(e.Graphics, RectangleF.Inflate(bounds, -1, -1), Ui.Tint, Color.Transparent, Ui.P(7));
-            else e.Graphics.FillRectangle(SystemBrushes.Window, bounds);
+            else using (var fill = new SolidBrush(Ui.Surface)) e.Graphics.FillRectangle(fill, bounds);
             bounds.Inflate(-Ui.P(8), 0);
             TextRenderer.DrawText(e.Graphics, topics.Items[e.Index].ToString(), e.Font, bounds, Ui.Ink,
                 TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
