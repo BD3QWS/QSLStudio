@@ -9,10 +9,16 @@ namespace QslStudio
     internal static class Ui
     {
         internal const TextFormatFlags PaintText = TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.PreserveGraphicsTranslateTransform;
-        internal static readonly Color Ink = Color.FromArgb(27, 43, 64), Quiet = Color.FromArgb(67, 84, 109),
-            Surface = Color.FromArgb(245, 249, 253), Desk = Color.FromArgb(220, 231, 245),
-            Line = Color.FromArgb(195, 209, 225), Accent = Color.FromArgb(18, 76, 155),
-            Tint = Color.FromArgb(224, 239, 255), White = Color.White;
+        internal static readonly Color ChromeBg = Color.FromArgb(236, 239, 243),
+            CanvasDesk = Color.FromArgb(236, 239, 243), Surface = Color.White,
+            SubtleBg = Color.FromArgb(234, 237, 241), Border = Color.FromArgb(220, 223, 228),
+            BorderStrong = Color.FromArgb(184, 192, 204), Elevation = Color.FromArgb(207, 213, 223),
+            Ink = Color.FromArgb(29, 29, 31), Quiet = Color.FromArgb(75, 85, 99), Disabled = Color.FromArgb(156, 163, 175),
+            Accent = Color.FromArgb(0, 122, 255), AccentHover = Color.FromArgb(10, 102, 230),
+            AccentPressed = Color.FromArgb(5, 89, 200), Tint = Color.FromArgb(235, 243, 252),
+            Hover = Color.FromArgb(249, 250, 251), Pressed = Color.FromArgb(240, 242, 245),
+            GhostHover = Color.FromArgb(229, 232, 236), White = Surface, Line = Border;
+        internal const int ControlRadius = 10, IslandInset = 6, IslandRadius = ControlRadius + IslandInset;
         internal static float Scale = 1;
         private static string face = "Tahoma";
         private static readonly Dictionary<int, Font> FontCache = new Dictionary<int, Font>();
@@ -49,9 +55,35 @@ namespace QslStudio
             using (var p = Round(rect, radius))
             {
                 if (fill.A != 0) using (var b = new SolidBrush(fill)) g.FillPath(b, p);
-                if (border.A != 0) using (var pen = new Pen(border, Math.Max(1, Scale))) g.DrawPath(pen, p);
+                if (border.A != 0) using (var pen = new Pen(border, 1f)) g.DrawPath(pen, p);
             }
         }
+        internal static readonly Color InputBg = Color.FromArgb(248, 250, 252);
+        internal static void WatchInput(Control outer, Control inner)
+        {
+            EventHandler refresh = delegate { outer.Invalidate(); };
+            inner.MouseEnter += refresh;
+            inner.MouseLeave += refresh;
+            if (outer == inner) return;
+            outer.MouseEnter += refresh;
+            outer.MouseLeave += refresh;
+            inner.BackColor = InputBg;
+            inner.Enter += delegate { inner.BackColor = Surface; outer.Invalidate(); };
+            inner.Leave += delegate { inner.BackColor = InputBg; outer.Invalidate(); };
+            foreach (Control child in inner.Controls) { child.MouseEnter += refresh; child.MouseLeave += refresh; }
+        }
+
+        internal static void InputFrame(Graphics g, Control control, bool focused)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var bounds = new RectangleF(1, 1, control.Width - 2, control.Height - 2);
+            bool hot = control.ClientRectangle.Contains(control.PointToClient(Cursor.Position));
+            Block(g, bounds, focused ? Surface : InputBg, hot ? Color.FromArgb(148, 163, 184) : Color.FromArgb(203, 213, 225), P(8));
+            if (focused)
+                using (var path = Round(bounds, P(8)))
+                using (var glow = new Pen(Accent, P(2))) g.DrawPath(glow, path);
+        }
+
         internal static Label Label(string text, int size, bool bold, Color color)
         {
             return new SurfaceLabel { Text = text, Font = F(size, bold), ForeColor = color,
@@ -78,7 +110,48 @@ namespace QslStudio
     {
         private bool hover, down;
         internal string IconKey;
-        internal bool Primary, Chosen, Border, Pill;
+        internal bool Primary, Border;
+        private bool chosen;
+        private Timer feedback;
+        private float intensity, desired;
+        internal bool Chosen
+        {
+            get { return chosen; }
+            set
+            {
+                if (chosen == value) return;
+                chosen = value;
+                if (chosen && Parent is SegmentedControl) ((SegmentedControl)Parent).Choose(this);
+                Invalidate();
+            }
+        }
+
+        private void Animate()
+        {
+            desired = down ? 1f : hover ? .65f : 0;
+            if (feedback == null)
+            {
+                feedback = new Timer { Interval = 16 };
+                feedback.Tick += delegate
+                {
+                    intensity += (desired - intensity) * .4f;
+                    if (Math.Abs(desired - intensity) < .02f)
+                    {
+                        intensity = desired;
+                        feedback.Stop();
+                    }
+                    Invalidate();
+                };
+            }
+            feedback.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && feedback != null) feedback.Dispose();
+            base.Dispose(disposing);
+        }
+
         internal ButtonX(string title, string icon)
         {
             Text = title; IconKey = icon; Font = Ui.F(13, false); UseMnemonic = false; Cursor = Cursors.Hand;
@@ -87,45 +160,48 @@ namespace QslStudio
             UseVisualStyleBackColor = false;
             AccessibleName = title;
         }
-        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hover = down = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { down = true; Invalidate(); } base.OnMouseDown(e); }
-        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Animate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = down = false; Animate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { down = true; Animate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Animate(); base.OnMouseUp(e); }
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
         protected override void OnPaint(PaintEventArgs e)
         {
-            // ButtonBase can skip the background pass. Fill the buffer before drawing any translucent pixels.
-            Glass.PaintParent(this, e);
             var g = e.Graphics;
+            Glass.Background(this, g);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Color fore = !Enabled ? Color.FromArgb(120, 137, 158) : Primary ? Ui.White : Chosen ? Ui.Accent : Ui.Ink;
-            var bounds = new RectangleF(Ui.P(1), Ui.P(1), Width - Ui.P(2), Height - Ui.P(2));
-            float radius = Pill || Primary ? Height / 2f : Ui.P(9);
-            if (Enabled && Primary)
+            bool segment = Parent is SegmentedControl;
+            Color fore = !Enabled ? Ui.Disabled : Primary ? Ui.White : Chosen && !segment ? Ui.Accent : Ui.Ink;
+            var bounds = new RectangleF(1, 1, Width - 2, Height - 2);
+            int radius = Ui.P(Ui.ControlRadius);
+            float inset = Math.Max(0, intensity - .65f) * Ui.Scale * 3;
+            bounds.Inflate(-inset, -inset);
+            if (Primary)
             {
-                var color = down ? Color.FromArgb(16, 66, 134) : hover ? Color.FromArgb(25, 87, 173) : Ui.Accent;
-                Glass.Lens(g, bounds, radius, down ? Ui.Accent : Color.FromArgb(47, 115, 203), color,
-                    Color.FromArgb(18, 62, 131), Color.FromArgb(229, 242, 255));
+                Ui.Block(g, bounds, Enabled ? Ui.Accent : Ui.SubtleBg, Color.Transparent, radius);
+                if (Enabled && intensity > 0)
+                    Ui.Block(g, bounds, Color.FromArgb((int)(255 * intensity), down ? Ui.AccentPressed : Ui.AccentHover), Color.Transparent, radius);
+                if (Width > 2 * radius)
+                    using (var pen = new Pen(Color.FromArgb(112, Ui.White)))
+                        g.DrawLine(pen, radius, bounds.Top + 1, Width - radius, bounds.Top + 1);
             }
-            else if (Border || Chosen || Primary)
-            {
-                var color = !Enabled ? Color.FromArgb(78, Ui.White) : down ? Color.FromArgb(232, Ui.Tint)
-                    : Color.FromArgb(Chosen || hover ? 219 : 133, Ui.White);
-                Glass.Lens(g, bounds, radius, Color.FromArgb(Enabled ? 246 : 140, Ui.White), color,
-                    Chosen && Enabled ? Color.FromArgb(137, 96, 143, 205) : Color.FromArgb(115, 128, 152, 182), Ui.White);
-            }
-            else if (Enabled && (hover || down))
-                Ui.Block(g, bounds, Color.FromArgb(down ? 113 : 106, down ? Ui.Tint : Ui.White), Color.Transparent, radius);
+            else if (Chosen && !segment)
+                Ui.Block(g, bounds, Ui.Tint, Color.Transparent, radius);
+            else if (Border && !segment)
+                Ui.Block(g, bounds, down ? Ui.Pressed : hover ? Ui.Hover : Ui.Surface, hover ? Ui.BorderStrong : Ui.Border, radius);
+            else if (Enabled && intensity > 0 && !segment)
+                Ui.Block(g, bounds, Color.FromArgb((int)(230 * intensity), Ui.Surface), Color.Transparent, radius);
             if (Focused && ShowFocusCues)
-                Ui.Block(g, RectangleF.Inflate(bounds, -Ui.Scale, -Ui.Scale), Color.Transparent, Primary ? Color.White : Ui.Accent, radius);
+                Ui.Block(g, RectangleF.Inflate(bounds, -2, -2), Color.Transparent, Primary ? Ui.White : Ui.Accent, radius);
+            Font caption = segment && Chosen ? Ui.F(13, true) : Font;
             int ix = string.IsNullOrEmpty(IconKey) ? 0 : Ui.P(16);
             int gap = ix != 0 && Text.Length != 0 ? Ui.P(6) : 0;
             var flags = TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-            int tw = Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, Font, new Size(Width, Height), flags).Width;
-            int left = Math.Max(Ui.P(5), (Width - ix - gap - tw) / 2);
+            int tw = Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, caption, new Size(Width, Height), flags).Width;
+            int left = TextAlign == ContentAlignment.MiddleLeft ? Ui.P(8) : Math.Max(Ui.P(5), (Width - ix - gap - tw) / 2);
             if (ix > 0) Glyph.Draw(g, IconKey, new RectangleF(left, (Height - ix) / 2f, ix, ix), fore);
-            if (tw > 0) TextRenderer.DrawText(g, Text, Font, new Rectangle(left + ix + gap, 0, Math.Max(0, Width - left - ix - gap - Ui.P(4)), Height), fore, flags | Ui.PaintText);
+            if (tw > 0) TextRenderer.DrawText(g, Text, caption, new Rectangle(left + ix + gap, 0, Math.Max(0, Width - left - ix - gap - Ui.P(4)), Height), fore, flags | Ui.PaintText);
         }
     }
 
@@ -134,11 +210,19 @@ namespace QslStudio
         internal static void Draw(Graphics g, string icon, RectangleF box, Color color)
         {
             var s = g.Save();
-            g.TranslateTransform(box.X, box.Y); g.ScaleTransform(box.Width / 24f, box.Height / 24f);
-            using (var p = new Pen(color, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TranslateTransform((float)Math.Round(box.X), (float)Math.Round(box.Y)); g.ScaleTransform(box.Width / 24f, box.Height / 24f);
+            using (var p = new Pen(color, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             {
                 switch (icon)
                 {
+                    case "landscape": g.DrawRectangle(p, 2, 5, 20, 14); break;
+                    case "portrait": g.DrawRectangle(p, 5, 2, 14, 20); break;
+                    case "sidebarLeft": case "sidebarRight":
+                        g.DrawRectangle(p, 3, 4, 18, 16);
+                        int divider = icon == "sidebarLeft" ? 9 : 15;
+                        g.DrawLine(p, divider, 4, divider, 20);
+                        break;
                     case "new": g.DrawRectangle(p, 5, 3, 14, 18); g.DrawLine(p, 8, 12, 16, 12); g.DrawLine(p, 12, 8, 12, 16); break;
                     case "open": Lines(g,p,3,8,3,20,20,20,22,9,12,9,9,5,3,5,3,8); break;
                     case "save": Lines(g,p,4,3,16,3,20,7,20,21,4,21,4,3); g.DrawRectangle(p, 8, 3, 7, 6); g.DrawRectangle(p, 8, 13, 8, 8); break;
@@ -170,6 +254,7 @@ namespace QslStudio
                     case "help": g.DrawEllipse(p,3,3,18,18); g.DrawArc(p,9,7,6,5,180,215); Lines(g,p,14,11,12,13,12,14); g.DrawLine(p,12,17,12,17.1f); break;
                     case "more": for (int i=0; i<3; i++) g.DrawEllipse(p,5+i*6,11,1.7f,1.7f); break;
                     case "layers": Lines(g,p,3,8,12,3,21,8,12,13,3,8); Lines(g,p,3,12,12,17,21,12); Lines(g,p,3,16,12,21,21,16); break;
+                    case "hidden": g.DrawLine(p,3,3,21,21); goto case "eye";
                     case "eye": g.DrawEllipse(p,2,6,20,12); g.DrawEllipse(p,9,9,6,6); break;
                 }
             }
@@ -183,6 +268,76 @@ namespace QslStudio
         }
     }
 
+    internal sealed class ScrollPane : SurfacePanel
+    {
+        private int offset, total, grab;
+        internal new Point AutoScrollPosition
+        {
+            get { return new Point(0, -offset); }
+            set { ScrollTo(value.Y); }
+        }
+        internal new Size AutoScrollMinSize
+        {
+            set { total = value.Height; ScrollTo(offset); Invalidate(); }
+        }
+        private int MaxOffset { get { return Math.Max(0, total - Height); } }
+        private int ThumbHeight { get { return Math.Min(Height, Math.Max(Ui.P(26), Height * Height / Math.Max(1, total))); } }
+        private int ThumbTop { get { return offset * (Height - ThumbHeight) / Math.Max(1, MaxOffset); } }
+
+        private void ScrollTo(int target)
+        {
+            target = Math.Max(0, Math.Min(MaxOffset, target));
+            if (target == offset) return;
+            SuspendLayout();
+            foreach (Control c in Controls) c.Top += offset - target;
+            offset = target;
+            ResumeLayout(false);
+            Invalidate(true);
+        }
+
+        protected override void OnControlAdded(ControlEventArgs e)
+        {
+            base.OnControlAdded(e);
+            Control row = e.Control;
+            row.Enter += delegate
+            {
+                if (row.Top < 0) ScrollTo(offset + row.Top);
+                else if (row.Bottom > Height) ScrollTo(offset + row.Bottom - Height);
+            };
+        }
+        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); ScrollTo(offset); }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            ScrollTo(offset - e.Delta * Ui.P(48) / 120);
+            var handled = e as HandledMouseEventArgs;
+            if (handled != null) handled.Handled = true;
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.X < Width - Ui.P(13) || MaxOffset == 0 || e.Button != MouseButtons.Left) return;
+            grab = e.Y >= ThumbTop && e.Y <= ThumbTop + ThumbHeight ? e.Y - ThumbTop : ThumbHeight / 2;
+            Capture = true;
+            dragging = true;
+            OnMouseMove(e);
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (dragging && Capture && e.Button == MouseButtons.Left)
+            {
+                ScrollTo((e.Y - grab) * MaxOffset / Math.Max(1, Height - ThumbHeight));
+            }
+        }
+        private bool dragging;
+        protected override void OnMouseCaptureChanged(EventArgs e) { dragging = false; base.OnMouseCaptureChanged(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (MaxOffset <= 0) return;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Ui.Block(e.Graphics, new Rectangle(Width - Ui.P(8), ThumbTop, Ui.P(6), ThumbHeight),
+                Color.FromArgb(105, Ui.Quiet), Color.Transparent, Ui.P(3));
+        }
+    }
+
     internal sealed class InputBox : SurfacePanel
     {
         internal readonly TextBox Edit;
@@ -192,7 +347,7 @@ namespace QslStudio
             Edit = new TextBox { BorderStyle = BorderStyle.None, BackColor = Ui.White, ForeColor = Ui.Ink,
                 Font = Ui.F(13, false), Multiline = multiline, ScrollBars = multiline ? ScrollBars.Vertical : ScrollBars.None,
                 AccessibleName = label, MaxLength = multiline ? 420 : 120 };
-            Edit.Enter += (s, e) => Invalidate(); Edit.Leave += (s, e) => Invalidate();
+            Ui.WatchInput(this, Edit);
             Controls.Add(Edit);
             Click += (s,e) => Edit.Focus();
         }
@@ -205,9 +360,107 @@ namespace QslStudio
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            Ui.Block(e.Graphics, new RectangleF(1, 1, Width - 2, Height - 2), Ui.White,
-                Edit.Focused ? Ui.Accent : Color.FromArgb(155, Ui.Line), Ui.P(8));
+            Ui.InputFrame(e.Graphics, this, Edit.Focused);
+        }
+    }
+
+    internal sealed class StudioCombo : ComboBox
+    {
+        internal StudioCombo()
+        {
+            SetStyle(Glass.Buffered, true);
+            DrawMode = DrawMode.OwnerDrawFixed;
+            Ui.WatchInput(this, this);
+            ItemHeight = Ui.P(20);
+            FlatStyle = FlatStyle.Flat;
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= Items.Count) return;
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using (var brush = new SolidBrush(selected ? Ui.Tint : Ui.Surface))
+                e.Graphics.FillRectangle(brush, e.Bounds);
+            var rect = Rectangle.Inflate(e.Bounds, -Ui.P(4), 0);
+            DrawLabel(e.Graphics, GetItemText(Items[e.Index]), rect);
+        }
+
+        private void DrawLabel(Graphics g, string value, Rectangle bounds)
+        {
+            TextRenderer.DrawText(g, value, Font, bounds, Enabled ? Ui.Ink : Ui.Disabled,
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine |
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Glass.Background(this, e.Graphics);
+            Ui.InputFrame(e.Graphics, this, Focused);
+            DrawLabel(e.Graphics, Text, new Rectangle(Ui.P(8), 0, Math.Max(0, Width - Ui.P(31)), Height));
+            Glyph.Draw(e.Graphics, "chevron", new Rectangle(Width - Ui.P(21), (Height - Ui.P(14)) / 2, Ui.P(14), Ui.P(14)), Ui.Quiet);
+        }
+        protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    }
+
+    internal sealed class StudioNumber : SurfacePanel
+    {
+        private readonly NumericUpDown editor = new NumericUpDown
+        {
+            BorderStyle = BorderStyle.None, BackColor = Ui.Surface, ForeColor = Ui.Ink
+        };
+
+        private readonly Panel inputArea = new Panel { TabStop=false };
+        internal StudioNumber()
+        {
+            TabStop = false;
+            Controls.Add(inputArea);
+            inputArea.Controls.Add(editor);
+            Ui.WatchInput(this, editor);
+            foreach (Control child in editor.Controls)
+                if (!(child is TextBox)) child.Visible = false;
+            MouseDown += delegate(object sender, MouseEventArgs e)
+            {
+                editor.Focus();
+                if (e.Button != MouseButtons.Left || e.X < Width - Ui.P(21)) return;
+                if (e.Y < Height / 2) editor.UpButton(); else editor.DownButton();
+            };
+        }
+
+        internal decimal Value { get { return editor.Value; } set { editor.Value = value; } }
+        internal decimal Minimum { get { return editor.Minimum; } set { editor.Minimum = value; } }
+        internal decimal Maximum { get { return editor.Maximum; } set { editor.Maximum = value; } }
+        internal decimal Increment { set { editor.Increment = value; } }
+        internal int DecimalPlaces { get { return editor.DecimalPlaces; } set { editor.DecimalPlaces = value; } }
+        internal event EventHandler ValueChanged
+        {
+            add { editor.ValueChanged += value; }
+            remove { editor.ValueChanged -= value; }
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            if (editor == null) return;
+            editor.AccessibleName = AccessibleName;
+            inputArea.SetBounds(Ui.P(5), (Height - editor.Height) / 2, Math.Max(1, Width - Ui.P(26)), editor.Height);
+            // UpDownBase reserves a native button strip even when its buttons are hidden.
+            editor.SetBounds(0, 0, inputArea.Width + SystemInformation.VerticalScrollBarWidth + 2, editor.Height);
+            foreach (Control part in editor.Controls)
+                if (part is TextBox) part.Width = inputArea.Width;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Glass.Background(this, e.Graphics);
+            Ui.InputFrame(e.Graphics, this, ContainsFocus);
+            using (var pen = new Pen(Ui.Quiet, 1.4f))
+            {
+                int x = Width - Ui.P(13), y = Height / 2, d = Ui.P(3);
+                foreach (int sign in new[] { -1, 1 })
+                    e.Graphics.DrawLines(pen, new[] { new Point(x - d, y + sign * 2), new Point(x, y + sign * (2 + d)), new Point(x + d, y + sign * 2) });
+            }
         }
     }
 
@@ -258,14 +511,11 @@ namespace QslStudio
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Glass.PaintParent(this, e);
+            Glass.Background(this, e.Graphics);
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             var frame = new RectangleF(Ui.P(2), Ui.P(2), Width - Ui.P(4), Height - Ui.P(5));
-            Glass.Shadow(g, frame, Ui.P(12), 3, 2, Color.FromArgb(7, 36, 65, 108));
-            Glass.Lens(g, frame, Ui.P(12), Color.FromArgb(235, Ui.White),
-                Color.FromArgb(hover ? 211 : 138, Chosen ? Ui.Tint : Ui.White), Color.FromArgb(148, 125, 150, 182), Ui.White);
-            if (Chosen || (Focused && ShowFocusCues))
-                Ui.Block(g, frame, Color.Transparent, Ui.Accent, Ui.P(12));
+            Ui.Block(g, frame, Chosen ? Ui.Tint : hover ? Ui.Hover : Ui.Surface,
+                Chosen || (Focused && ShowFocusCues) ? Ui.Accent : Ui.Border, Ui.P(8));
             var dest = new RectangleF(Ui.P(8), Ui.P(7), Width - Ui.P(16), Height - Ui.P(34));
             g.InterpolationMode = InterpolationMode.Bilinear;
             var thumb = Preview();
@@ -301,6 +551,7 @@ namespace QslStudio
         private PointF initialPan;
         private Layer moving;
         private bool movingResize, panning, started;
+        private int corner;
         private Bitmap previewBitmap;
         private Project previewCard;
         private int previewSide, previewLayerEnd;
@@ -308,10 +559,64 @@ namespace QslStudio
         private RectangleF previewSheet;
         private bool previewDirty = true;
 
+        internal Rectangle Workspace;
+        internal GlassPanel[] Islands = new GlassPanel[0];
+        private readonly Glass.BlurBuffer blur = new Glass.BlurBuffer();
+        private readonly Timer glassDelay = new Timer { Interval = 35 };
+
+        internal void PaintUnder(Graphics g, Rectangle bounds)
+        {
+            g.Clear(Ui.CanvasDesk);
+            var state = g.Save();
+            g.TranslateTransform(-bounds.Left, -bounds.Top);
+            if (previewBitmap != null && previewCard == Card && previewSide == Side)
+                g.DrawImageUnscaled(previewBitmap, previewViewport.Location);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Glass.Shadow(g, bounds, Ui.IslandRadius);
+            g.Restore(state);
+        }
+
+        internal void RefreshGlass()
+        {
+            if (!glassDelay.Enabled) glassDelay.Start();
+        }
+
+        private void UpdateGlass(object sender, EventArgs e)
+        {
+            glassDelay.Stop();
+            bool current = Card != null && !previewDirty && previewCard == Card && previewSide == Side &&
+                previewSheet == sheet && previewLayerEnd == Card.Layers.Count;
+            // Sample just the intersecting islands while the normal cache is incomplete.
+            if (Card != null && (started || !current) && sheet.Width > 0 && sheet.Height > 0)
+            {
+                Action<Graphics> paint = g => CardPainter.PaintPreview(g, Card, Side, sheet, 0, Card.Layers.Count);
+                foreach (var panel in Islands) panel.Sample(null, Rectangle.Ceiling(sheet), blur, paint);
+            }
+            else foreach (var panel in Islands)
+                panel.Sample(current ? previewBitmap : null, previewViewport, blur);
+        }
+
+        private readonly Timer settle = new Timer { Interval = 40 };
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (previewBitmap != null && !IsDisposed && !Disposing) BeginRescale();
+        }
+
+        private void BeginRescale()
+        {
+            settle.Stop();
+            settle.Start();
+        }
+
         internal Canvas()
         {
             SetStyle(Glass.Buffered | ControlStyles.Selectable, true);
+            glassDelay.Tick += UpdateGlass;
+            settle.Tick += delegate { settle.Stop(); Invalidate(); };
             TabStop = true;
+            BackColor = Ui.CanvasDesk;
             AccessibleName = "QSL 卡片画布";
         }
         internal void Fit() { Zoom = 1; pan = PointF.Empty; Invalidate(); if (ViewChanged != null) ViewChanged(); }
@@ -322,29 +627,34 @@ namespace QslStudio
         }
         internal void StepZoom(float ratio)
         {
+            BeginRescale();
             Zoom = Math.Max(.5f, Math.Min(3f, Zoom * ratio));
             if (Zoom <= 1.01f) pan = PointF.Empty;
             Invalidate(); if (ViewChanged != null) ViewChanged();
         }
         private float FitScale()
         {
-            int pad = Ui.P(30);
-            return Math.Max(.02f, Math.Min((Width - 2f * pad) / Card.Width, (Height - 2f * pad) / Card.Height)) * Zoom;
+            int pad = Ui.P(22);
+            return Math.Max(.02f, Math.Min((Workspace.Width - 2f * pad) / Card.Width, (Workspace.Height - 2f * pad) / Card.Height)) * Zoom;
         }
-        protected override void OnPaintBackground(PaintEventArgs e) { Glass.PaintParent(this, e); }
+        protected override void OnPaintBackground(PaintEventArgs e) { e.Graphics.Clear(Ui.CanvasDesk); }
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (Card == null) return;
-            var g = e.Graphics;
+            if (Card != null) PaintDocument(e.Graphics);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            foreach (var panel in Islands)
+                if (panel.Visible) Glass.Shadow(e.Graphics, panel.Bounds, Ui.IslandRadius);
+        }
+
+        private void PaintDocument(Graphics g)
+        {
             scale = FitScale();
             float sw = Card.Width * scale, sh = Card.Height * scale;
-            sheet = new RectangleF((Width - sw) / 2 + pan.X, (Height - sh) / 2 + pan.Y, sw, sh);
-            var shadowClip = g.Save();
-            // The opaque card covers the interior of every shadow pass.
-            g.ExcludeClip(Rectangle.FromLTRB((int)Math.Ceiling(sheet.Left), (int)Math.Ceiling(sheet.Top),
-                (int)Math.Floor(sheet.Right), (int)Math.Floor(sheet.Bottom)));
-            Glass.Shadow(g, sheet, 0, 10, 6, Color.FromArgb(12, 35, 58, 91));
-            g.Restore(shadowClip);
+            var next = new RectangleF(Workspace.Left + (Workspace.Width - sw) / 2 + pan.X,
+                Workspace.Top + (Workspace.Height - sh) / 2 + pan.Y, sw, sh);
+            if (next != sheet || previewDirty) RefreshGlass();
+            sheet = next;
+            Glass.Shadow(g, sheet, 0);
             PaintCard(g);
             if (Side == 0)
             {
@@ -377,21 +687,50 @@ namespace QslStudio
                 var b = ScreenBox(selected.Bounds);
                 using (var bg = new Pen(Ui.White, Ui.P(3))) g.DrawRectangle(bg, b.X, b.Y, b.Width, b.Height);
                 using (var pen = new Pen(Ui.Accent, Ui.P(1))) g.DrawRectangle(pen, b.X, b.Y, b.Width, b.Height);
-                var h = HandleRect(b);
-                using (var b2 = new SolidBrush(Ui.White)) g.FillRectangle(b2, h);
-                using (var pen = new Pen(Ui.Accent, Ui.P(1))) g.DrawRectangle(pen, h.X, h.Y, h.Width, h.Height);
+                using (var pen = new Pen(Ui.Accent, Ui.Scale))
+                    for (int i = 0; i < 4; i++)
+                    {
+                        var h = HandleRect(b, i);
+                        g.FillRectangle(Brushes.White, h);
+                        g.DrawRectangle(pen, h.X, h.Y, h.Width, h.Height);
+                    }
             }
         }
+        private static Rectangle RectangleFToBounds(RectangleF rect)
+        {
+            return Rectangle.FromLTRB((int)Math.Floor(rect.Left), (int)Math.Floor(rect.Top),
+                (int)Math.Ceiling(rect.Right), (int)Math.Ceiling(rect.Bottom));
+        }
+
         private void PaintCard(Graphics graphics)
         {
-            var view = Rectangle.Intersect(ClientRectangle, Rectangle.FromLTRB(
-                (int)Math.Floor(sheet.Left), (int)Math.Floor(sheet.Top),
-                (int)Math.Ceiling(sheet.Right), (int)Math.Ceiling(sheet.Bottom)));
+            var view = Rectangle.Intersect(ClientRectangle, RectangleFToBounds(sheet));
             if (view.Width <= 0 || view.Height <= 0) return;
 
             int end = Card.Layers.Count;
             int staticEnd = started && moving != null ? Card.Layers.IndexOf(moving) : end;
-            if (staticEnd <= 0)
+            if (staticEnd <= 0 && end > 0)
+            {
+                CardPainter.PaintPreview(graphics, Card, Side, sheet, 0, end);
+                return;
+            }
+
+            // Reuse only a complete sheet during a resize burst. Clipped views need fresh pixels.
+            if (settle.Enabled && !previewDirty && previewCard == Card && previewSide == Side &&
+                previewLayerEnd == end && staticEnd == end && previewViewport.Contains(RectangleFToBounds(previewSheet)) &&
+                previewSheet.Width > 0 && previewSheet.Height > 0)
+            {
+                float ratio = sheet.Width / previewSheet.Width;
+                var destination = new RectangleF(sheet.X + (previewViewport.X - previewSheet.X) * ratio,
+                    sheet.Y + (previewViewport.Y - previewSheet.Y) * ratio, previewViewport.Width * ratio, previewViewport.Height * ratio);
+                graphics.DrawImage(previewBitmap, destination);
+                return;
+            }
+
+            // A clipped preview cannot supply newly exposed edges. Draw into the
+            // existing WinForms buffer until the viewport settles.
+            if (settle.Enabled && staticEnd == end && previewBitmap != null &&
+                (previewBitmap.Width != view.Width || previewBitmap.Height != view.Height))
             {
                 CardPainter.PaintPreview(graphics, Card, Side, sheet, 0, end);
                 return;
@@ -404,7 +743,7 @@ namespace QslStudio
             {
                 if (previewBitmap == null || previewBitmap.Width != view.Width || previewBitmap.Height != view.Height)
                 {
-                    if (previewBitmap != null) previewBitmap.Dispose();
+                    if (previewBitmap != null) { previewBitmap.Dispose(); previewBitmap = null; }
                     previewBitmap = new Bitmap(view.Width, view.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
                 }
                 var visibleSheet = new RectangleF(sheet.X - view.X, sheet.Y - view.Y, sheet.Width, sheet.Height);
@@ -419,6 +758,7 @@ namespace QslStudio
                 previewViewport = view;
                 previewSheet = sheet;
                 previewDirty = false;
+                RefreshGlass();
             }
 
             graphics.DrawImageUnscaled(previewBitmap, view.Location);
@@ -429,6 +769,8 @@ namespace QslStudio
         {
             if (disposing)
             {
+                glassDelay.Dispose();
+                settle.Dispose();
                 if (previewBitmap != null) previewBitmap.Dispose();
                 previewBitmap = null;
                 previewCard = null;
@@ -437,7 +779,19 @@ namespace QslStudio
         }
 
         private RectangleF ScreenBox(RectangleF r) { return new RectangleF(sheet.X + r.X * scale, sheet.Y + r.Y * scale, r.Width * scale, r.Height * scale); }
-        private RectangleF HandleRect(RectangleF r) { int k = Ui.P(5); return new RectangleF(r.Right - k, r.Bottom - k, k * 2, k * 2); }
+        private RectangleF HandleRect(RectangleF r, int i)
+        {
+            int k = Ui.P(5);
+            return new RectangleF(((i & 1) == 0 ? r.Left : r.Right) - k, (i < 2 ? r.Top : r.Bottom) - k, k * 2, k * 2);
+        }
+        private int CornerAt(Layer layer, Point point)
+        {
+            if (layer == null || layer.Hidden || layer.Side != Side) return -1;
+            for (int i = 3; i >= 0; i--)
+                if (HandleRect(ScreenBox(layer.Bounds), i).Contains(point)) return i;
+            return -1;
+        }
+        private static Cursor CornerCursor(int i) { return i == 0 || i == 3 ? Cursors.SizeNWSE : Cursors.SizeNESW; }
         private Layer Hit(Point pt)
         {
             if (Card == null || !sheet.Contains(pt.X, pt.Y)) return null;
@@ -453,12 +807,14 @@ namespace QslStudio
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (Card == null) return;
             Focus(); start = e.Location;
             if (e.Button == MouseButtons.Middle) { panning = true; initialPan = pan; Capture = true; Cursor = Cursors.Hand; return; }
-            if (e.Button != MouseButtons.Left || Card == null) return;
+            if (e.Button != MouseButtons.Left) return;
             if (BeginSketch(e.Location)) return;
             var old = SelectedId == null ? null : Card.Find(SelectedId);
-            movingResize = old != null && !old.Hidden && HandleRect(ScreenBox(old.Bounds)).Contains(e.X, e.Y);
+            corner = CornerAt(old, e.Location);
+            movingResize = corner >= 0;
             moving = movingResize ? old : Hit(e.Location);
             if (Selected != null) Selected(moving == null ? null : moving.Id);
             if (moving != null) { initial = moving.Bounds; Capture = true; }
@@ -488,10 +844,13 @@ namespace QslStudio
                 var previous = moving.Bounds;
                 if (movingResize)
                 {
-                    float w = initial.Width + dx, h = initial.Height + dy;
+                    bool west = (corner & 1) == 0, north = corner < 2;
+                    float w = initial.Width + (west ? -dx : dx), h = initial.Height + (north ? -dy : dy);
                     if ((ModifierKeys & Keys.Shift) != 0) h = w * initial.Height / initial.Width;
                     moving.W = Math.Max(1, Math.Min(2 * Card.Width, w)); moving.H = Math.Max(1, Math.Min(2 * Card.Height, h));
-                    Cursor = Cursors.SizeNWSE;
+                    if (west) moving.X = initial.Right - moving.W;
+                    if (north) moving.Y = initial.Bottom - moving.H;
+                    Cursor = CornerCursor(corner);
                 }
                 else
                 {
@@ -501,11 +860,12 @@ namespace QslStudio
                     moving.Y = Project.ConstrainOffset(y, moving.H, Card.Height);
                     Cursor = Cursors.SizeAll;
                 }
-                if (previous != moving.Bounds) Invalidate();
+                if (previous != moving.Bounds) { RefreshGlass(); Invalidate(); }
                 return;
             }
             var active = Card == null || SelectedId == null ? null : Card.Find(SelectedId);
-            Cursor = active != null && !active.Hidden && HandleRect(ScreenBox(active.Bounds)).Contains(e.X, e.Y) ? Cursors.SizeNWSE : Hit(e.Location) != null ? Cursors.SizeAll : Cursors.Default;
+            int hitCorner = CornerAt(active, e.Location);
+            Cursor = hitCorner >= 0 ? CornerCursor(hitCorner) : Hit(e.Location) != null ? Cursors.SizeAll : Cursors.Default;
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
@@ -538,6 +898,6 @@ namespace QslStudio
                 EditSelected();
             }
         }
-        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); StepZoom(e.Delta > 0 ? 1.14f : 1 / 1.14f); }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if (Card != null) StepZoom(e.Delta > 0 ? 1.14f : 1 / 1.14f); }
     }
 }

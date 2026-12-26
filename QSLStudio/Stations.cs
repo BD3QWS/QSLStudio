@@ -80,7 +80,7 @@ namespace QslStudio
         internal StationDialog(Project project, string folder, List<StationProfile> profiles) : base("台站资料", 464, 240)
         {
             LabelAt(this, "已保存的台站", 20, 14, 394, 27, 14, true, Ui.Ink);
-            var list = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Font = Ui.F(13, false), AccessibleName = "选择台站资料" };
+            var list = new StudioCombo { DropDownStyle = ComboBoxStyle.DropDownList, Font = Ui.F(13, false), AccessibleName = "选择台站资料" };
             Controls.Add(list); Ui.Put(list, 20, 48, 315, 33);
             var apply = ButtonAt(this, "填入本台", "", 345, 45, 99, 33, () => { Selected = list.SelectedItem as StationProfile; DialogResult = DialogResult.OK; });
             apply.Primary = true;

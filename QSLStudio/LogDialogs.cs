@@ -27,13 +27,13 @@ namespace QslStudio
             int w = (int)Math.Round(ClientSize.Width / Ui.Scale), h = (int)Math.Round(ClientSize.Height / Ui.Scale);
             LabelAt(this, "通联记录", 18, 11, w - 36, 28, 16, true, Ui.Ink);
             string own = project.StationCall;
-            string status = log.Records.Count + " 条记录" + (log.Skipped == 0 ? "" : " · 跳过 " + log.Skipped + " 条无对方呼号的记录");
+            string status = log.Records.Count + " 条记录" + (log.Skipped == 0 ? "" : " · 跳过 " + log.Skipped + " 条无效记录");
             status += own.Length == 0 ? " · 当前未填写本台呼号" : " · 本台 " + own;
             LabelAt(this, status, 18, 42, w - 36, 24, 11, false, Ui.Quiet);
             rows = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, MultiSelect = false,
                 HideSelection = false, HeaderStyle = ColumnHeaderStyle.Nonclickable, Font = Ui.F(12, false), AccessibleName = "ADIF 通联记录" };
-            Controls.Add(rows); Ui.Put(rows, 18, 76, w - 36, h - 177);
-            int available = w - 56;
+            Controls.Add(rows); Ui.Put(rows, 18, 106, w - 36, h - 207);
+            int available = w - 148;
             rows.Columns.Add("对方呼号", Ui.P(available * .18f));
             rows.Columns.Add("日期（UTC）", Ui.P(available * .17f));
             rows.Columns.Add("时间", Ui.P(available * .11f));
@@ -41,12 +41,14 @@ namespace QslStudio
             rows.Columns.Add("模式", Ui.P(available * .12f));
             rows.Columns.Add("RST", Ui.P(available * .09f));
             rows.Columns.Add("本台呼号", Ui.P(available * .18f));
+            rows.Columns.Add("已发", Ui.P(46));
+            rows.Columns.Add("已收", Ui.P(46));
             var items = new ListViewItem[log.Records.Count];
             for (int i = 0; i < items.Length; i++)
             {
                 var record = log.Records[i];
                 items[i] = new ListViewItem(new[] { record.Other, record.Date, record.Utc, record.Frequency.Length > 0 ? record.Frequency : record.Band,
-                    record.Mode, record.Rst, record.Station }) { Tag = record };
+                    record.Mode, record.Rst, record.Station, record.QslSent, record.QslReceived }) { Tag = record };
             }
             rows.Items.AddRange(items);
             rows.Items[0].Selected = true;
@@ -66,6 +68,30 @@ namespace QslStudio
             rows.SelectedIndexChanged += (sender, e) => single.Enabled = rows.SelectedItems.Count > 0;
             rows.DoubleClick += (sender, e) => FillSelected();
             UpdateChecks();
+            LabelAt(this, "对方呼号", 18, 69, 72, 28, 12, false, Ui.Ink);
+            var search = new TextBox { Font = Ui.F(13, false) };
+            var unsent = new CheckBox { Text = "仅显示未发卡", Font = Ui.F(12, false) };
+            Controls.Add(search); Controls.Add(unsent);
+            Ui.Put(search, 94, 72, 190, 26); Ui.Put(unsent, 300, 68, 160, 28);
+            EventHandler filter = delegate {
+                changingChecks = true;
+                rows.BeginUpdate();
+                try {
+                    rows.Items.Clear();
+                    string query = search.Text.Trim();
+                    var visible = new List<ListViewItem>();
+                    foreach (var item in items) {
+                        Qso q = (Qso)item.Tag;
+                        if ((!unsent.Checked || q.QslSent != "Y") && q.Other.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                            visible.Add(item);
+                    }
+                    rows.Items.AddRange(visible.ToArray());
+                    if (visible.Count > 0) rows.Items[0].Selected = true;
+                    checkedCount = rows.CheckedItems.Count;
+                } finally { rows.EndUpdate(); changingChecks = false; }
+                UpdateChecks();
+            };
+            search.TextChanged += filter; unsent.CheckedChanged += filter;
             AcceptButton = single; CancelButton = close;
         }
 

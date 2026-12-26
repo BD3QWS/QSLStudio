@@ -19,6 +19,7 @@ namespace QslStudio
             CacheRoot = FullPath(cache);
         }
 
+        internal string Recent { get { return Path.Combine(DataRoot, "QSLStudio.recent.txt"); } }
         internal string Stations { get { return Path.Combine(DataRoot, "Stations"); } }
         internal string Logos { get { return LogoLibrary.Folder(CacheRoot); } }
 
@@ -85,6 +86,49 @@ namespace QslStudio
             catch (ArgumentException) { return Defaults; }
         }
 
+        internal List<string> RecentProjects()
+        {
+            var entries = new List<string>();
+            try
+            {
+                string file = Read().Recent;
+                if (!File.Exists(file) || new FileInfo(file).Length > 65536) return entries;
+                foreach (string path in File.ReadLines(file))
+                {
+                    if (!Path.IsPathRooted(path) || !File.Exists(path)) continue;
+                    if (entries.Exists(item => Same(item, path))) continue;
+                    entries.Add(path);
+                    if (entries.Count == 5) break;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (ArgumentException) { }
+            return entries;
+        }
+
+        internal void Remember(string path)
+        {
+            try
+            {
+                string file = Read().Recent;
+                string full = Path.GetFullPath(path);
+                var entries = RecentProjects();
+                entries.RemoveAll(item => Same(item, full));
+                entries.Insert(0, full);
+                if (entries.Count > 5) entries.RemoveAt(5);
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                Files.Atomic(file, stream =>
+                {
+                    byte[] data = System.Text.Encoding.UTF8.GetBytes(string.Join(Environment.NewLine, entries.ToArray()));
+                    stream.Write(data, 0, data.Length);
+                });
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (ArgumentException) { }
+        }
+
         internal void ClearApplicationData()
         {
             // Read the selected locations before removing the settings that identify them.
@@ -109,8 +153,14 @@ namespace QslStudio
 
         private static void CollectApplicationFiles(StorageLocations locations, HashSet<string> files)
         {
+            if (File.Exists(locations.Recent)) files.Add(locations.Recent);
+            if (Directory.Exists(locations.DataRoot))
+                foreach (string file in Directory.GetFiles(locations.DataRoot,"QSLStudio-recovery-*.qslcard"))
+                    if (System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(file),@"^QSLStudio-recovery-[0-9]+\.qslcard$")) files.Add(file);
             RequirePhysicalPath(locations.Stations);
             RequirePhysicalPath(locations.Logos);
+            string legacyRound = Path.Combine(locations.Logos, "CRAC-Round.jpg");
+            if (File.Exists(legacyRound)) files.Add(legacyRound);
             foreach (var profile in Stations.Read(locations.Stations))
                 files.Add(profile.Path);
             foreach (var source in LogoLibrary.Catalog)
@@ -145,6 +195,8 @@ namespace QslStudio
             {
                 EnsureWritable(next.Stations);
                 CopyStations(before.Stations, next.Stations);
+                if (File.Exists(before.Recent) && !File.Exists(next.Recent))
+                    File.Copy(before.Recent, next.Recent);
             }
             if (!Same(before.Logos, next.Logos))
             {

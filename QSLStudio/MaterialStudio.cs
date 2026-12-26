@@ -11,7 +11,7 @@ namespace QslStudio
         internal const string DesignFilter = "特殊材质工程 (*.qslmaterial)|*.qslmaterial";
         private readonly Panel settings;
         private readonly ComboBox material, layout, process, color;
-        private readonly NumericUpDown width, height, corner, threshold;
+        private readonly StudioNumber width, height, corner, threshold;
         private readonly CheckBox hangingHole, lightFront, lightBack;
         private readonly Label thresholdLabel, artworkLabel;
         private readonly TextBox[] text = new TextBox[MaterialDesign.Keys.Length];
@@ -49,7 +49,7 @@ namespace QslStudio
             drawArtwork = ButtonAt(this, "自由绘制…", "draw", w - 146, 16, 130, 34, () => EditArtwork(artwork ?? BlankArtwork()));
             designSources.Border = drawArtwork.Border = true;
             int footer = h - 70;
-            var side = new GlassPanel(16);
+            var side = new GlassPanel();
             Controls.Add(side);
             Ui.Put(side, 16, 78, 335, footer - 115);
             settings = new SurfacePanel { AutoScroll = true };
@@ -74,7 +74,7 @@ namespace QslStudio
             lightFront = Check("正面取浅色");
             lightBack = Check("反面取浅色");
             thresholdLabel = LabelAt(settings, "深浅阈值", 9, 0, 126, 19, 11, true, Ui.Ink);
-            threshold = new NumericUpDown { Minimum = 1, Maximum = 254, Value = 150, Font = Ui.F(12, false), AccessibleName = "深浅阈值" };
+            threshold = new StudioNumber { Minimum = 1, Maximum = 254, Value = 150, Font = Ui.F(12, false), AccessibleName = "深浅阈值" };
             settings.Controls.Add(threshold);
             threshold.ValueChanged += delegate { SchedulePreview(); };
 
@@ -91,7 +91,7 @@ namespace QslStudio
             }
 
             int viewX = 364, viewWidth = w - viewX - 16, segment = (footer - 128) / 2;
-            var preview = new GlassPanel(16);
+            var preview = new GlassPanel();
             Controls.Add(preview);
             Ui.Put(preview, viewX, 78, viewWidth, footer - 115);
             for (int face = 0; face < previews.Length; face++)
@@ -131,7 +131,7 @@ namespace QslStudio
         private ComboBox Picker(string title, int x, int y, int w, out Control label, params string[] items)
         {
             label = LabelAt(settings, title, x, y, w, 19, 11, true, Ui.Ink);
-            var input = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
+            var input = new StudioCombo { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
                 Font = Ui.F(12, false), AccessibleName = title };
             input.Items.AddRange(items);
             settings.Controls.Add(input);
@@ -140,10 +140,10 @@ namespace QslStudio
             return input;
         }
 
-        private NumericUpDown Number(string title, int x, int y, int w, decimal min, decimal max)
+        private StudioNumber Number(string title, int x, int y, int w, decimal min, decimal max)
         {
             LabelAt(settings, title, x, y, w, 19, 11, true, Ui.Ink);
-            var input = new NumericUpDown { Minimum = min, Maximum = max, DecimalPlaces = 1,
+            var input = new StudioNumber { Minimum = min, Maximum = max, DecimalPlaces = 1,
                 Increment = .1m, Font = Ui.F(12, false), AccessibleName = title };
             settings.Controls.Add(input);
             Ui.Put(input, x, y + 20, w, 27);
@@ -164,6 +164,7 @@ namespace QslStudio
             updating = true;
             material.SelectedIndex = (int)draft.Material;
             artwork = draft.Artwork;
+            artOwners.Sync(artwork);
             layout.SelectedIndex = draft.UseArtwork ? 2 : draft.ContactSide ? 0 : 1;
             width.Value = draft.Width / 10m;
             height.Value = draft.Height / 10m;
@@ -260,6 +261,7 @@ namespace QslStudio
             int requested = revision;
             PcbJob result = null;
             var images = new Bitmap[2];
+            var lease = new ArtOwners(); lease.Sync(draft.Artwork);
             var worker = new BackgroundWorker();
             worker.DoWork += delegate
             {
@@ -268,6 +270,7 @@ namespace QslStudio
             };
             worker.RunWorkerCompleted += (sender, e) =>
             {
+                lease.Dispose();
                 worker.Dispose();
                 rendering = false;
                 if (!IsDisposed && requested == revision && e.Error == null)
@@ -352,6 +355,7 @@ namespace QslStudio
         private void SetArtwork(Project design, bool newSource)
         {
             artwork = design;
+            artOwners.Sync(artwork);
             updating = true;
             layout.SelectedIndex = 2;
             width.Value = design.Width / 10m;
@@ -371,7 +375,12 @@ namespace QslStudio
             using (var picker = new OpenFileDialog { Title = "打开特殊材质工程", Filter = DesignFilter, RestoreDirectory = true })
                 if (picker.ShowDialog(this) == DialogResult.OK)
                 {
-                    try { ApplyDesign(MaterialDesign.Open(picker.FileName)); designPath = picker.FileName; }
+                    try
+                    {
+                        ApplyDesign(MaterialDesign.Open(picker.FileName));
+                        designPath = picker.FileName;
+                        if (storage != null) storage.Remember(designPath);
+                    }
                     catch (Exception ex) { status.Text = "无法打开工程：" + ex.Message; }
                 }
         }
@@ -387,6 +396,7 @@ namespace QslStudio
                     {
                         ReadDesign().Save(picker.FileName);
                         designPath = picker.FileName;
+                        if (storage != null) storage.Remember(designPath);
                         status.Text = "已保存 " + Path.GetFileName(designPath);
                     }
                     catch (Exception ex) { status.Text = "无法保存工程：" + ex.Message; }
@@ -439,10 +449,12 @@ namespace QslStudio
             base.OnFormClosing(e);
         }
 
+        private readonly ArtOwners artOwners = new ArtOwners();
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                artOwners.Dispose();
                 refresh.Dispose();
                 if (artworkMenu != null) artworkMenu.Dispose();
                 foreach (var picture in previews)

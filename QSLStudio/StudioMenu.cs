@@ -47,7 +47,7 @@ namespace QslStudio
                 if (e.Item is ToolStripSeparator)
                     e.Item.Margin = new Padding(0, Ui.P(3), 0, Ui.P(3));
                 else
-                    e.Item.Padding = new Padding(Ui.P(7), Ui.P(7), Ui.P(12), Ui.P(7));
+                    e.Item.Padding = new Padding(Ui.P(7), Ui.P(5), Ui.P(12), Ui.P(5));
             }
             base.OnItemAdded(e);
         }
@@ -56,7 +56,7 @@ namespace QslStudio
         {
             base.OnSizeChanged(e);
             if (!useSurface || Width < 2 || Height < 2) return;
-            using (var shape = Ui.Round(new RectangleF(0, 0, Width, Height), Ui.P(12)))
+            using (var shape = Ui.Round(new RectangleF(0, 0, Width, Height), Ui.P(8)))
                 Region = new Region(shape);
         }
 
@@ -79,7 +79,7 @@ namespace QslStudio
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 float border = Math.Max(1f, Ui.Scale) / 2f;
                 var bounds = new RectangleF(border, border, size.Width - 2 * border, size.Height - 2 * border);
-                Glass.Lens(g, bounds, Ui.P(12) - border, Ui.White, Color.FromArgb(239, 246, 254), Ui.Line, Ui.White);
+                Ui.Block(g, bounds, Ui.Surface, Ui.Border, Ui.P(8) - border);
                 g.Restore(state);
             }
 
@@ -89,8 +89,8 @@ namespace QslStudio
                 var state = e.Graphics.Save();
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 var bounds = new RectangleF(Ui.P(5), Ui.P(1), e.Item.Width - Ui.P(10), e.Item.Height - Ui.P(2));
-                Ui.Block(e.Graphics, bounds, e.Item.Pressed ? Color.FromArgb(209, 229, 252) : Ui.Tint,
-                    Color.Transparent, Ui.P(7));
+                Ui.Block(e.Graphics, bounds, e.Item.Pressed ? Ui.Pressed : Ui.ChromeBg,
+                    Color.Transparent, Ui.P(6));
                 e.Graphics.Restore(state);
             }
 
@@ -98,7 +98,7 @@ namespace QslStudio
             {
                 int left = Ui.P(e.Item.Image == null ? 14 : 38);
                 var bounds = new Rectangle(left, 0, Math.Max(0, e.Item.Width - left - Ui.P(11)), e.Item.Height);
-                Color ink = !e.Item.Enabled ? Ui.Quiet : e.Item.Selected ? Ui.Accent : Ui.Ink;
+                Color ink = !e.Item.Enabled ? Ui.Disabled : Ui.Ink;
                 TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, bounds, ink,
                     TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | Ui.PaintText);

@@ -322,16 +322,16 @@ namespace QslStudio
                 {
                     if (key == "satellite") Fill(g, Color.FromArgb(208, 219, 226), 705, 0, 695, 900);
                     else if (key == "eyeball") Fill(g, Color.FromArgb(229, 221, 203), 0, 0, 760, 900);
-                    else if (key == "swl") g.DrawRectangle(pen, 42, 42, 1316, 808);
+                    else if (key == "swl") g.PlotDrawRectangle(pen, 42, 42, 1316, 808);
                     else if (key == "label")
                     {
-                        g.DrawLine(pen, 63, 225, 1337, 225);
-                        g.DrawLine(pen, 63, 536, 1337, 536);
+                        g.PlotDrawLine(pen, 63, 225, 1337, 225);
+                        g.PlotDrawLine(pen, 63, 536, 1337, 536);
                     }
                     else if (key == "callsign" || key == "open-note")
                     {
                         Fill(g, Color.FromArgb(48, 87, 69), 0, 0, 1400, 54);
-                        g.DrawLine(pen, 78, 576, 1309, 576);
+                        g.PlotDrawLine(pen, 78, 576, 1309, 576);
                     }
                     else if (key == "handwritten")
                         Fill(g, Color.FromArgb(226, 223, 213), 61, 59, 536, 756);
@@ -342,61 +342,61 @@ namespace QslStudio
                 switch (key)
                 {
                     case "callsign":
-                        g.DrawLine(pen, 70, 242, 1328, 242);
+                        g.PlotDrawLine(pen, 70, 242, 1328, 242);
                         DrawRecords(g, pen, Templates.CommonColumns, 425, 467, 550);
-                        g.DrawLine(pen, 175, 619, 652, 619);
-                        g.DrawLine(pen, 820, 619, 1328, 619);
-                        g.DrawLine(pen, 72, 759, 1328, 759);
+                        g.PlotDrawLine(pen, 175, 619, 652, 619);
+                        g.PlotDrawLine(pen, 820, 619, 1328, 619);
+                        g.PlotDrawLine(pen, 72, 759, 1328, 759);
                         break;
                     case "handwritten":
-                        g.DrawLine(pen, 564, 340, 1328, 340);
+                        g.PlotDrawLine(pen, 564, 340, 1328, 340);
                         for (int i = 0; i < Templates.CommonColumns.Length - 1; i++)
-                            g.DrawLine(pen, Templates.CommonColumns[i] + 8, 515, Templates.CommonColumns[i + 1] - 8, 515);
-                        if (blankNote) g.DrawLine(pen, 72, 669, 1328, 669);
-                        g.DrawLine(pen, 72, 727, 1328, 727);
-                        g.DrawLine(pen, 207, 816, 660, 816);
-                        g.DrawLine(pen, 904, 816, 1328, 816);
+                            g.PlotDrawLine(pen, Templates.CommonColumns[i] + 8, 515, Templates.CommonColumns[i + 1] - 8, 515);
+                        if (blankNote) g.PlotDrawLine(pen, 72, 669, 1328, 669);
+                        g.PlotDrawLine(pen, 72, 727, 1328, 727);
+                        g.PlotDrawLine(pen, 207, 816, 660, 816);
+                        g.PlotDrawLine(pen, 904, 816, 1328, 816);
                         break;
                     case "contest":
-                        g.DrawLine(pen, 72, 244, 1328, 244);
+                        g.PlotDrawLine(pen, 72, 244, 1328, 244);
                         DrawRecords(g, pen, Templates.ContestColumns, 414, 459, 543);
-                        g.DrawLine(pen, 72, 740, 1328, 740);
+                        g.PlotDrawLine(pen, 72, 740, 1328, 740);
                         break;
                     case "postal":
-                        g.DrawLine(pen, 720, 51, 720, 823);
-                        g.DrawRectangle(pen, 1093, 55, 238, 269);
-                        g.DrawLine(pen, 62, 394, 662, 394);
-                        g.DrawLine(pen, 62, 576, 662, 576);
+                        g.PlotDrawLine(pen, 720, 51, 720, 823);
+                        g.PlotDrawRectangle(pen, 1093, 55, 238, 269);
+                        g.PlotDrawLine(pen, 62, 394, 662, 394);
+                        g.PlotDrawLine(pen, 62, 576, 662, 576);
                         break;
                     case "postal-cn":
-                        g.DrawLine(pen, 716, 181, 716, 819);
-                        g.DrawLine(pen, 64, 428, 677, 428);
-                        g.DrawLine(pen, 64, 626, 677, 626);
+                        g.PlotDrawLine(pen, 716, 181, 716, 819);
+                        g.PlotDrawLine(pen, 64, 428, 677, 428);
+                        g.PlotDrawLine(pen, 64, 626, 677, 626);
                         break;
                     case "open-note":
-                        g.DrawLine(pen, 72, 241, 1328, 241);
-                        g.DrawLine(pen, 72, 484, 1328, 484);
-                        g.DrawLine(pen, 72, 770, 1328, 770);
+                        g.PlotDrawLine(pen, 72, 241, 1328, 241);
+                        g.PlotDrawLine(pen, 72, 484, 1328, 484);
+                        g.PlotDrawLine(pen, 72, 770, 1328, 770);
                         break;
                     case "label":
                         pen.DashStyle = DashStyle.Dash;
-                        g.DrawRectangle(pen, 61, 344, 922, 360);
+                        g.PlotDrawRectangle(pen, 61, 344, 922, 360);
                         pen.DashStyle = DashStyle.Solid;
-                        g.DrawLine(pen, 62, 244, 1338, 244);
+                        g.PlotDrawLine(pen, 62, 244, 1338, 244);
                         break;
                     case "satellite":
-                        g.DrawLine(pen, 62, 312, 1338, 312);
+                        g.PlotDrawLine(pen, 62, 312, 1338, 312);
                         DrawRecords(g, pen, Templates.SatelliteColumns, 427, 494, 617);
                         break;
                     case "swl":
-                        g.DrawLine(pen, 62, 246, 1338, 246);
-                        g.DrawLine(pen, 701, 268, 701, 415);
+                        g.PlotDrawLine(pen, 62, 246, 1338, 246);
+                        g.PlotDrawLine(pen, 701, 268, 701, 415);
                         DrawRecords(g, pen, Templates.SwlColumns, 449, 509, 622);
                         break;
                     case "eyeball":
-                        g.DrawLine(pen, 62, 245, 1338, 245);
-                        for (int y = 546; y <= 678; y += 66) g.DrawLine(pen, 63, y, 1336, y);
-                        g.DrawLine(pen, 63, 778, 1336, 778);
+                        g.PlotDrawLine(pen, 62, 245, 1338, 245);
+                        for (int y = 546; y <= 678; y += 66) g.PlotDrawLine(pen, 63, y, 1336, y);
+                        g.PlotDrawLine(pen, 63, 778, 1336, 778);
                         break;
                 }
             }
@@ -405,8 +405,8 @@ namespace QslStudio
         private static void DrawRecords(Graphics g, Pen pen, int[] columns, int top, int header, int bottom)
         {
             int start = columns[0], end = columns[columns.Length - 1];
-            g.DrawRectangle(pen, start, top, end - start, bottom - top);
-            g.DrawLine(pen, start, header, end, header);
+            g.PlotDrawRectangle(pen, start, top, end - start, bottom - top);
+            g.PlotDrawLine(pen, start, header, end, header);
             GridLines(g, pen, columns, top, bottom);
         }
 
@@ -422,7 +422,7 @@ namespace QslStudio
                 for (int i = 0; i < (guides ? Field.PostcodeDigits : digits.Length); i++)
                 {
                     digit.X = layer.X + i * pitch + gap / 2;
-                    if (guides) g.DrawRectangle(pen, digit.X, digit.Y, digit.W, digit.H);
+                    if (guides) g.PlotDrawRectangle(pen, digit.X, digit.Y, digit.W, digit.H);
                     if (i < digits.Length) DrawText(g, digit, digits[i].ToString());
                 }
         }
@@ -430,7 +430,7 @@ namespace QslStudio
         private static void DrawStampBox(Graphics g, Layer layer)
         {
             using (var pen = new Pen(layer.Color, 1.8f))
-                g.DrawRectangle(pen, layer.X, layer.Y, layer.W, layer.H);
+                g.PlotDrawRectangle(pen, layer.X, layer.Y, layer.W, layer.H);
         }
 
         private static void DrawAddressLines(Graphics g, Layer layer)
@@ -439,7 +439,7 @@ namespace QslStudio
                 for (int line = 1; line <= 3; line++)
                 {
                     float y = layer.Y + layer.H * line / 4f;
-                    g.DrawLine(pen, layer.X, y, layer.X + layer.W, y);
+                    g.PlotDrawLine(pen, layer.X, y, layer.X + layer.W, y);
                 }
         }
     }

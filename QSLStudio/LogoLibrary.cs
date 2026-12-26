@@ -43,11 +43,11 @@ namespace QslStudio
 
         internal static Art MakeRound(Art crest)
         {
-            using (var image = new Bitmap(800, 800, PixelFormat.Format24bppRgb))
+            using (var image = new Bitmap(800, 800, PixelFormat.Format32bppArgb))
             using (var graphics = Graphics.FromImage(image))
             using (var pen = new Pen(Blue, 5f))
             {
-                graphics.Clear(Color.White);
+                graphics.Clear(Color.Transparent);
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 graphics.DrawEllipse(pen, 5, 5, 790, 790);
@@ -58,7 +58,7 @@ namespace QslStudio
                 DrawArc(graphics, image.Size, "CHINESE RADIO AMATEURS CLUB", false);
                 using (var bytes = new MemoryStream())
                 {
-                    image.Save(bytes, ImageFormat.Jpeg);
+                    image.Save(bytes, ImageFormat.Png);
                     return new Art(bytes.ToArray());
                 }
             }
@@ -142,9 +142,9 @@ namespace QslStudio
             new LogoSource("ARRAM", "摩洛哥皇家业余无线电协会", "内置原图 · CC0", "https://commons.wikimedia.org/wiki/File:Logo_officiel_de_l%27Association_Royale_des_RadioAmateurs_du_Maroc.png", null),
             new LogoSource("URV-ABRA", "比斯开业余无线电协会", "内置原图缩小版 · CC BY-SA 4.0", "https://commons.wikimedia.org/wiki/File:Logo_URV-ABRA_Uni%C3%B3n_de_Radioaficionados_de_Vizcaya_-_Asociaci%C3%B3n_Bizkaia_de_Radioaficionados.png", null),
             new LogoSource("MARC", "芒格洛尔业余无线电俱乐部", "内置原图 · CC BY-SA 4.0", "https://commons.wikimedia.org/wiki/File:Logo_of_Mangalore_Amateur_Radio_Club.jpg", null, ".jpg"),
-            new LogoSource(CracRound, "中国无线电协会业余无线电分会", "圆章版式 · 800 × 800 JPG",
+            new LogoSource(CracRound, "中国无线电协会业余无线电分会", "圆章版式 · 800 × 800 透明 PNG",
                 "https://sat.huijiwiki.com/wiki/中国无线电协会业余无线电分会",
-                "https://huiji-thumb.huijistatic.com/sat/uploads/thumb/e/e4/CRAC.jpg/800px-CRAC.jpg", ".jpg", "CRAC", "蓝色圆章"),
+                "https://huiji-thumb.huijistatic.com/sat/uploads/thumb/e/e4/CRAC.jpg/800px-CRAC.jpg", ".png", "CRAC", "蓝色圆章"),
             new LogoSource("CRSA-Archive", "中国无线电运动协会", "台站历史存档 · 89 × 157 GIF，宜小尺寸",
                 "https://www.qsl.net/by6dx/old/textbook_pages/about_crsa.htm",
                 "https://www.qsl.net/by6dx/old/image/crsa1.gif", ".gif", "CRSA", "老菱形会徽 · 黑白"),
@@ -205,14 +205,12 @@ namespace QslStudio
             Art art = GetLocal(installPath, source);
             if (art != null) return art;
             if (source.Original == null) throw new FileNotFoundException("安装包缺少此标志，请重新安装 QSL 卡片工坊。");
-            try { art = Download(source); }
-            catch (Exception e)
+            if (source.Key == CracRound)
             {
-                if (source.Key != CracRound || !IsSourceFailure(e)) throw;
-                var crest = FetchAndStore(installPath, Catalog[0]);
-                try { art = CallsignBadge.MakeRound(crest); }
-                finally { crest.Dispose(); }
+                using (var crest = FetchAndStore(installPath, Catalog[0]))
+                    art = CallsignBadge.MakeRound(crest);
             }
+            else art = Download(source);
             string directory = Folder(installPath);
             string path = Path.Combine(directory, FileName(source));
             try
@@ -233,7 +231,7 @@ namespace QslStudio
                 if (!source.Preload) return;
                 try
                 {
-                    using (var bitmap = FetchAndStore(installPath, source).Bitmap) { }
+                    using (var bitmap = FetchAndStore(installPath, source)) { }
                     if (!File.Exists(Path.Combine(Folder(installPath), FileName(source))))
                         System.Threading.Interlocked.Increment(ref missing);
                 }
@@ -255,7 +253,7 @@ namespace QslStudio
         private static Art Download(LogoSource source)
         {
             var request = (HttpWebRequest)WebRequest.Create(source.Original);
-            request.UserAgent = "QSLStudio/1.10";
+            request.UserAgent = "QSLStudio/1.12";
             if (source.Key == CracRound) request.Referer = "https://sat.huijiwiki.com/";
             request.Timeout = 6500;
             request.ReadWriteTimeout = 5000;

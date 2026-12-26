@@ -24,11 +24,15 @@ namespace QslStudio
             if (!e.Cancel && e.CloseReason == CloseReason.UserClosing && !(materialEditor && DialogResult == DialogResult.OK) && !CanLeave())
                 e.Cancel = true;
             base.OnFormClosing(e);
+            if (!e.Cancel) ClearRecovery();
         }
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                recoveryTimer.Dispose();
+                imageOwners.Dispose();
+                overflowMenu.Dispose();
                 tips.Dispose();
                 if (manual != null) manual.Dispose();
                 if (fileMenu != null) fileMenu.Dispose();
@@ -61,14 +65,17 @@ namespace QslStudio
                 newMenu = new StudioMenu();
                 newMenu.Items.Add("从空白横版开始", null, (sender, e) => NewFrom("blank"));
                 newMenu.Items.Add("从空白竖版开始", null, (sender, e) => NewFrom("portrait-blank"));
-                newMenu.Items.Add("从模板新建…", null, (sender, e) =>
-                {
-                    using (var picker = new TemplateDialog(card.Template, 0, null, true))
-                        if (picker.ShowDialog(this) == DialogResult.OK) NewFrom(Templates.Keys[picker.TemplateIndex]);
-                });
+                newMenu.Items.Add("从模板新建…", null, (sender, e) => NewFromTemplate());
             }
             newMenu.Show(newBtn, new Point(0, newBtn.Height + Ui.P(4)));
         }
+
+        private void NewFromTemplate()
+        {
+            using (var picker = new TemplateDialog(card.Template, 0, null, true))
+                if (picker.ShowDialog(this) == DialogResult.OK) NewFrom(Templates.Keys[picker.TemplateIndex]);
+        }
+
         private void NewFrom(string template)
         {
             if (!CanLeave()) return;
@@ -103,7 +110,8 @@ namespace QslStudio
                 drawingMenu.Items.Add("插入邮寄地址", null, (sender, e) => AddFieldModule("address"));
                 drawingMenu.Items.Add("插入收件地址", null, (sender, e) => AddFieldModule("recipient"));
             }
-            drawingMenu.Show(drawingBtn, new Point(0, drawingBtn.Height + Ui.P(4)));
+            var anchor = drawingBtn.Visible ? drawingBtn : overflow;
+            drawingMenu.Show(anchor, new Point(0, anchor.Height + Ui.P(4)));
         }
         private void ChooseCardSize()
         {
@@ -131,8 +139,15 @@ namespace QslStudio
         {
             try
             {
-                if (IsMaterialFile(file)) { OpenMaterialStudio(MaterialDesign.Open(file), file); return; }
+                if (IsMaterialFile(file))
+                {
+                    var design = MaterialDesign.Open(file);
+                    RememberProject(file);
+                    OpenMaterialStudio(design, file);
+                    return;
+                }
                 SetProject(Files.Open(file), file);
+                RememberProject(file);
                 ShowStatus("已打开 " + Path.GetFileName(file));
             }
             catch (Exception e) { Error("打开工程失败", e); }
@@ -152,7 +167,7 @@ namespace QslStudio
             }
             try
             {
-                Files.Save(card, file); path = file; saved = card.Revision; editToken = null;
+                Files.Save(card, file); RememberProject(file); path = file; saved = card.Revision; editToken = null;
                 MarkDirty(); ShowStatus("已保存 " + Path.GetFileName(file)); return true;
             }
             catch (Exception e) { Error("保存工程失败", e); return false; }
@@ -191,27 +206,31 @@ namespace QslStudio
                 {
                     int target;
                     var preset = Files.OpenSide(d.FileName, out target);
-                    if (preset.Portrait != card.Portrait)
-                        throw new InvalidDataException("这份单面模板的尺寸是 " + preset.PrintSize + "。可先在「更换模板」中切换整张卡的方向，再应用该单面模板。");
-                    if (card.Layers.FindAll(layer => layer.Side != target).Count + preset.Layers.Count > Project.MaxLayers)
-                        throw new InvalidDataException("应用后图层数过多。请先删除一些图层。");
-                    string face = target == 0 ? "正面" : "反面";
-                    if (card.Customized && MessageBox.Show(this, "用文件中的排版和图片替换当前" + face + "？可用 Ctrl+Z 恢复。", "应用单面模板",
-                        MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-                    preset.Resize(card.Width, card.Height);
-                    Checkpoint(null);
-                    string back = target == 1 ? preset.Template : card.TemplateOn(1);
-                    if (target == 0) card.Template = preset.Template;
-                    card.ReverseTemplate = back == card.Template ? null : back;
-                    card.Background[target] = preset.Background[target];
-                    card.Layers.RemoveAll(layer => layer.Side == target);
-                    foreach (var layer in preset.Layers)
+                    using (var lease = new ArtOwners())
                     {
-                        layer.Id = Guid.NewGuid().ToString("N");
-                        card.Layers.Add(layer);
+                        lease.Sync(preset);
+                        if (preset.Portrait != card.Portrait)
+                            throw new InvalidDataException("这份单面模板的尺寸是 " + preset.PrintSize + "。可先在「更换模板」中切换整张卡的方向，再应用该单面模板。");
+                        if (card.Layers.FindAll(layer => layer.Side != target).Count + preset.Layers.Count > Project.MaxLayers)
+                            throw new InvalidDataException("应用后图层数过多。请先删除一些图层。");
+                        string face = target == 0 ? "正面" : "反面";
+                        if (card.Customized && MessageBox.Show(this, "用文件中的排版和图片替换当前" + face + "？可用 Ctrl+Z 恢复。", "应用单面模板",
+                            MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                        preset.Resize(card.Width, card.Height);
+                        Checkpoint(null);
+                        string back = target == 1 ? preset.Template : card.TemplateOn(1);
+                        if (target == 0) card.Template = preset.Template;
+                        card.ReverseTemplate = back == card.Template ? null : back;
+                        card.Background[target] = preset.Background[target];
+                        card.Layers.RemoveAll(layer => layer.Side == target);
+                        foreach (var layer in preset.Layers)
+                        {
+                            layer.Id = Guid.NewGuid().ToString("N");
+                            card.Layers.Add(layer);
+                        }
+                        card.Customized = true;
+                        selected = null; view.Fit(); ShowSide(target, true); ShowStatus("已套用" + face + "模板");
                     }
-                    card.Customized = true;
-                    selected = null; view.Fit(); ShowSide(target, true); ShowStatus("已套用" + face + "模板");
                 }
                 catch (Exception e) { Error("打开单面模板失败", e); }
             }
@@ -236,7 +255,11 @@ namespace QslStudio
             try
             {
                 using (var dialog = new StorageDialog(storage))
-                    if (dialog.ShowDialog(this) == DialogResult.OK) ShowStatus("存储位置已更新");
+                    if (dialog.ShowDialog(this) == DialogResult.OK)
+                    {
+                        if (!hasDocument) { UpdateRecent(); LayoutEditor(); }
+                        ShowStatus("存储位置已更新");
+                    }
             }
             catch (Exception e) { Error("无法打开存储设置", e); }
         }
@@ -258,15 +281,16 @@ namespace QslStudio
             }
             catch (Exception e) { Error("读取台站资料失败", e); }
         }
-        private void ImportLog()
+        private void ImportLog() { ImportLog(null); }
+        private void ImportLog(string source)
         {
             using (var file = new OpenFileDialog { Title = "打开 ADIF 通联日志", Filter = "ADIF 通联日志 (*.adi;*.adif)|*.adi;*.adif",
                 RestoreDirectory = true, CheckFileExists = true })
             {
-                if (file.ShowDialog(this) != DialogResult.OK) return;
+                if (source == null && file.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
-                    AdifLog log = AdifLog.Read(file.FileName);
+                    AdifLog log = AdifLog.Read(source ?? file.FileName);
                     using (var picker = new LogDialog(card, log))
                     {
                         if (picker.ShowDialog(this) != DialogResult.OK) return;
@@ -306,6 +330,11 @@ namespace QslStudio
                     "回邮地址标签", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            using (var choose = new LabelOutputDialog()) {
+                var choice=choose.ShowDialog(this);
+                if(choice==DialogResult.Yes) { NativePrint.Run(this,output,new[]{0},null,true); return; }
+                if(choice!=DialogResult.OK) return;
+            }
             using (var file = new SaveFileDialog { Title = "保存 A4 回邮地址标签（88 × 34 mm）", Filter = "PDF 印刷文件 (*.pdf)|*.pdf",
                 DefaultExt = "pdf", FileName = Suggested(false) + "_回邮标签", RestoreDirectory = true })
             {
@@ -337,15 +366,20 @@ namespace QslStudio
                 return;
             }
             int format;
-            bool pair, bleed, blank, materials, overprint;
+            int bleed; bool direct, marks, black, pair, blank, materials, overprint;
             using (var dialog = new ExportDialog(side, card))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                direct=dialog.Direct; marks=dialog.Marks; black=dialog.Black;
                 format = dialog.Format; pair = dialog.Both; bleed = dialog.Bleed; blank = dialog.Blank;
                 materials = dialog.MaterialRequested; overprint = dialog.OverprintRequested;
             }
             if (materials) { ShowMaterials(); return; }
             if (overprint) { ExportOverprint(); return; }
+            if (direct) {
+                NativePrint.Run(this,blank ? CardOutput.ForHandwriting(card) : card,pair ? new[]{0,1} : new[]{side},null,false);
+                return;
+            }
             string ext = format == 0 ? "pdf" : format == 1 ? "png" : "jpg";
             string kind = format == 0 ? "PDF 印刷文件" : format == 1 ? "PNG 无损图片" : "JPG 图片";
             using (var d = new SaveFileDialog { Title = pair && format != 0 ? "保存图片（文件名自动加上正面、反面）" : "保存 QSL 卡片",
@@ -364,7 +398,7 @@ namespace QslStudio
                 {
                     UseWaitCursor = true; ShowStatus("正在导出…"); footer.Update();
                     var output = blank ? CardOutput.ForHandwriting(card) : card;
-                    if (format == 0) CardOutput.SavePdf(output, pair ? new[] { 0, 1 } : new[] { side }, d.FileName, bleed);
+                    if (format == 0) CardOutput.SavePdf(output, pair ? new[] { 0, 1 } : new[] { side }, d.FileName, bleed, marks, black);
                     else if (pair) { CardOutput.SaveImage(output, 0, front, format == 1); CardOutput.SaveImage(output, 1, back, format == 1); }
                     else CardOutput.SaveImage(output, side, d.FileName, format == 1);
                     ShowStatus(pair && format != 0 ? "已导出两面图片" : "已导出 " + Path.GetFileName(d.FileName));
@@ -424,7 +458,9 @@ namespace QslStudio
             {
                 studio.ShowDialog(this);
                 materialDraft = studio.ReadDesign();
+                TrackImages();
                 materialPath = studio.DesignPath;
+                if (!hasDocument) { UpdateRecent(); LayoutEditor(); }
                 if (studio.SavedFile != null) ShowStatus("已保存 " + Path.GetFileName(studio.SavedFile));
             }
         }
@@ -460,14 +496,15 @@ namespace QslStudio
                 coverMenu.Items.Add("更换底图…", null, (s, e) => ImportPicture(true));
                 coverMenu.Items.Add("裁切与拉伸…", null, (s, e) => AdjustPicture(CurrentCover()));
             }
-            coverMenu.Show(coverBtn, new Point(0, coverBtn.Height + Ui.P(4)));
+            var anchor = coverBtn.Visible ? coverBtn : overflow;
+            coverMenu.Show(anchor, new Point(0, anchor.Height + Ui.P(4)));
         }
 
-        private void ImportPicture(bool cover)
+        private void ImportPicture(bool cover, string source = null)
         {
             var current = cover ? CurrentCover() : null;
             if (current == null && !CanAdd()) return;
-            var a = ReadPicture(cover); if (a == null) return;
+            var a = source == null ? ReadPicture(cover) : Art.Import(source); if (a == null) return;
             if (cover) UseCover(a, current);
             else
             {

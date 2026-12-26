@@ -22,8 +22,14 @@ namespace QslStudio
         private readonly List<Project> undo = new List<Project>(), redo = new List<Project>();
         private readonly ToolTip tips = new ToolTip { ShowAlways = true, AutoPopDelay = 6500, InitialDelay = 400, ReshowDelay = 160 };
 
-        private Panel header, left, center, right, footer, leftScroll, inspector, stageTools, stageStatus;
-        private Label title, templateTitle, projectStatus, tipsStatus, zoomText, sideHint, emptyWorkspace;
+        private Panel header, left, right, footer, stageTools, stageStatus;
+        private ScrollPane leftScroll, inspector;
+        private Label title, templateTitle, projectStatus, tipsStatus, zoomText, sideHint;
+        private Panel emptyWorkspace, leftGrip, rightGrip;
+        private ButtonX toggleLeft, toggleRight, overflow;
+        private int leftWidth, rightWidth;
+        private bool leftClosed, rightClosed;
+        private readonly StudioMenu overflowMenu = new StudioMenu(true);
         private ButtonX newBtn, openBtn, saveBtn, moreBtn, exportBtn, aboutBtn, storageBtn, stationBtn, qsoBtn, clearBtn, nowBtn, profileBtn, logBtn;
         private ButtonX frontBtn, backBtn, undoBtn, redoBtn, libraryBtn, textBtn, picBtn, coverBtn, guideBtn, minusBtn, plusBtn, fitBtn;
         private ButtonX templateBtn, propertiesBtn, layersBtn, materialsBtn, drawingBtn;
@@ -69,6 +75,7 @@ namespace QslStudio
             if (hasDocument) RefreshAll();
             else ActiveControl = newBtn;
             if (materialEditor) ShowStatus("完成编辑后，选择「应用到加工」。");
+            EnableDesktop(openPath);
             if (!string.IsNullOrEmpty(openPath)) Shown += delegate { LoadPath(openPath); };
         }
 
@@ -84,51 +91,139 @@ namespace QslStudio
         private Label L(Control parent, string text, int size, bool bold, Color color)
         { var l = Ui.Label(text, size, bold, color); parent.Controls.Add(l); return l; }
         private Panel Pn(Control parent) { var p = new SurfacePanel(); parent.Controls.Add(p); return p; }
-        private Panel Pane(Control parent, int radius, bool track = false)
-        { var panel = new GlassPanel(radius, track); parent.Controls.Add(panel); return panel; }
+        private Panel Pane(Control parent, bool track = false)
+        {
+            GlassPanel panel = track ? new SegmentedControl() : new GlassPanel();
+            parent.Controls.Add(panel);
+            return panel;
+        }
+
+        private Panel Grip(bool first)
+        {
+            Panel grip = Pn(view);
+            grip.Cursor = Cursors.VSplit;
+            bool hot = false;
+            grip.MouseEnter += delegate { hot = true; grip.Invalidate(); };
+            grip.MouseLeave += delegate { hot = false; grip.Invalidate(); };
+            grip.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                int middle = grip.Height / 2;
+                using (var pen = new Pen(hot ? Ui.Accent : Ui.BorderStrong, Ui.P(hot ? 4 : 2)))
+                    e.Graphics.DrawLine(pen, grip.Width / 2, middle - Ui.P(14), grip.Width / 2, middle + Ui.P(14));
+            };
+            grip.MouseDown += delegate(object sender, MouseEventArgs e) { grip.Capture = e.Button == MouseButtons.Left; };
+            grip.MouseMove += delegate(object sender, MouseEventArgs e)
+            {
+                if (!grip.Capture || e.Button != MouseButtons.Left) return;
+                int x = PointToClient(grip.PointToScreen(e.Location)).X;
+                int width = (int)((first ? x : ClientSize.Width - x) / Ui.Scale) - 15;
+                Control opposite = first ? right : left;
+                int limit = (int)(ClientSize.Width / Ui.Scale) - 304;
+                if (opposite.Visible) limit -= (int)(opposite.Width / Ui.Scale);
+                if (first) leftWidth = Math.Max(178, Math.Min(limit, width));
+                else rightWidth = Math.Max(196, Math.Min(limit, width));
+                LayoutEditor();
+            };
+            return grip;
+        }
+
+        private readonly ButtonX[] recentRows = new ButtonX[5];
+        private Label recentHeading;
+        private int welcomeHeight;
+
+        private void RememberProject(string file)
+        {
+            if (materialEditor) return;
+            storage.Remember(file);
+            if (!hasDocument) { UpdateRecent(); LayoutEditor(); }
+        }
+
+        private void UpdateRecent()
+        {
+            var recent = storage.RecentProjects();
+            recentHeading.Text = recent.Count == 0 ? "Ctrl+N  新建       Ctrl+O  打开工程       F1  用户手册" : "最近打开的工程";
+            welcomeHeight = 184 + 30 * recent.Count;
+            for (int i = 0; i < recentRows.Length; i++)
+            {
+                var row = recentRows[i];
+                row.Visible = i < recent.Count;
+                if (i >= recent.Count) continue;
+                row.Tag = recent[i];
+                row.Text = Path.GetFileName(recent[i]) + "     " + Path.GetDirectoryName(recent[i]);
+                row.AccessibleName = row.Text;
+                tips.SetToolTip(row, recent[i]);
+            }
+        }
+
+        private void BuildWelcome()
+        {
+            emptyWorkspace = Pane(view);
+            Ui.Put(L(emptyWorkspace, "QSL 卡片工坊", 20, true, Ui.Ink), 24, 14, 400, 38);
+            var actions = new[] {
+                B(emptyWorkspace, "从模板新建", "assets", NewFromTemplate, "选择横版或竖版模板"),
+                B(emptyWorkspace, "新建空白横版", "landscape", () => NewFrom("blank"), "新建空白横版卡片"),
+                B(emptyWorkspace, "新建空白竖版", "portrait", () => NewFrom("portrait-blank"), "新建空白竖版卡片"),
+                B(emptyWorkspace, "打开已有工程", "open", OpenProject, "打开工程或模板")
+            };
+            for (int i = 0; i < actions.Length; i++)
+            {
+                actions[i].Border = true;
+                Ui.Put(actions[i], 22 + 148 * i, 64, 138, 58);
+            }
+            recentHeading = L(emptyWorkspace, "", 12, true, Ui.Quiet);
+            Ui.Put(recentHeading, 24, 135, 578, 24);
+            for (int i = 0; i < recentRows.Length; i++)
+            {
+                var row = new ButtonX("", "open") { TextAlign = ContentAlignment.MiddleLeft };
+                row.Click += delegate { LoadPath((string)row.Tag); };
+                emptyWorkspace.Controls.Add(row);
+                Ui.Put(row, 18, 162 + i * 30, 590, 30);
+                recentRows[i] = row;
+            }
+            if (!materialEditor) UpdateRecent();
+        }
 
         private void BuildChrome()
         {
-            header = Pn(this);
-            left = Pane(this, 18); right = Pane(this, 18);
-            center = Pn(this); footer = Pn(this);
-            emptyWorkspace = L(this, "新建卡片或打开已有工程", 17, false, Ui.Quiet);
-            emptyWorkspace.TextAlign = ContentAlignment.MiddleCenter;
-            title = L(header, "未命名卡片", 15, true, Ui.Ink);
+            view = new Canvas();
+            Controls.Add(view);
+            header = Pane(view);
+            left = Pane(view); right = Pane(view);
+            footer = Pane(view);
+            BuildWelcome();
+            leftGrip = Grip(true);
+            rightGrip = Grip(false);
+            toggleLeft = B(header, "", "sidebarLeft", () => { leftClosed = !leftClosed; LayoutEditor(); }, "展开或收起资料栏");
+            toggleRight = B(header, "", "sidebarRight", () => { rightClosed = !rightClosed; LayoutEditor(); }, "展开或收起属性栏");
+            title = L(header, "未命名卡片", 14, true, Ui.Ink);
             title.TextAlign = ContentAlignment.MiddleCenter;
-            fileTools = Pane(header, 22);
+            fileTools = Pn(header);
             newBtn = B(fileTools, "新建", "new", NewProject, "从空白画布或模板新建（Ctrl+N）");
             openBtn = B(fileTools, "打开", "open", OpenProject, "打开工程或模板（Ctrl+O）");
             saveBtn = B(fileTools, "保存", "save", () => Save(false), "保存工程（Ctrl+S）");
             moreBtn = B(fileTools, "", "more", ShowFileMenu, "另存、卡片尺寸与用户手册");
             moreBtn.AccessibleName = "更多操作";
-            newBtn.Pill = openBtn.Pill = saveBtn.Pill = moreBtn.Pill = true;
             materialsBtn = B(header, "PCB / 特殊材质", "pcb", ShowMaterials, "设计 PCB、木片、亚克力或金属 QSL 卡");
-            materialsBtn.Border = materialsBtn.Pill = true;
             materialsBtn.Visible = !materialEditor;
             exportBtn = B(header, materialEditor ? "应用到加工" : "导出卡片", materialEditor ? "pcb" : "export", Export,
                 materialEditor ? "返回加工预览并应用卡面的修改（Ctrl+E）" : "生成 PDF、PNG、JPG（Ctrl+E）");
             exportBtn.Primary = true;
 
             templateTitle = L(left, "资料", 14, true, Ui.Ink);
-            fieldTabs = Pane(left, 18, true);
+            fieldTabs = Pane(left, true);
             stationBtn = B(fieldTabs, "本台", "", () => ChangeGroup(0), "本台呼号、位置和设备");
             qsoBtn = B(fieldTabs, "通联", "", () => ChangeGroup(1), "对方呼号、UTC、频率、模式与信号报告");
-            stationBtn.Pill = qsoBtn.Pill = true;
-            leftScroll = Pn(left); leftScroll.AutoScroll = true;
+            leftScroll = new ScrollPane(); left.Controls.Add(leftScroll);
 
-            stageTools = Pn(center); stageStatus = Pn(center);
-            pageTabs = Pane(stageTools, 20, true);
+            stageTools = Pane(view); stageStatus = Pane(view);
+            pageTabs = Pane(stageTools, true);
             frontBtn = B(pageTabs, "正面", "", () => ShowSide(0, true), "切换到正面（Ctrl+1）");
             backBtn = B(pageTabs, "反面", "", () => ShowSide(1, true), "切换到反面（Ctrl+2）");
-            frontBtn.Pill = backBtn.Pill = true;
             templateBtn = B(stageTools, "更换模板", "assets", ShowTemplates, "预览并更换正面、反面或两面模板");
-            templateBtn.Pill = templateBtn.Border = true;
-            historyTools = Pane(stageTools, 20);
+            historyTools = Pn(stageTools);
             undoBtn = B(historyTools, "", "undo", () => MoveHistory(false), "撤销（Ctrl+Z）");
             redoBtn = B(historyTools, "", "redo", () => MoveHistory(true), "重做（Ctrl+Y）");
-            undoBtn.Pill = redoBtn.Pill = true;
-            insertTools = Pane(stageTools, 20);
+            insertTools = Pn(stageTools);
             textBtn = B(insertTools, "文字", "text", AddText, "新增可移动文字");
             picBtn = B(insertTools, "图片", "image", () => ImportPicture(false), "插入照片、标志或签名图片");
             coverBtn = B(insertTools, "底图 ▾", "", ShowCoverTools, "更换底图，或裁切与拉伸已有底图");
@@ -136,9 +231,19 @@ namespace QslStudio
             libraryBtn = B(insertTools, "协会标志", "assets", ShowAssets, "插入无线电协会和活动标志");
             drawingBtn = B(insertTools, "绘图 / 模块", "draw", ShowDrawingMenu, "绘制线段、矩形、椭圆，或插入资料模块");
             drawingBtn.AccessibleName = "绘图和模块";
-            textBtn.Pill = picBtn.Pill = coverBtn.Pill = libraryBtn.Pill = drawingBtn.Pill = true;
 
-            view = new Canvas(); center.Controls.Add(view);
+            overflow = B(stageTools, "", "more", ShowOverflow, "更多编辑操作");
+            header.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                if (hasDocument) DrawDivider(e.Graphics, 262);
+            };
+            stageTools.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                if (historyTools.Visible) DrawDivider(e.Graphics, historyTools.Right / Ui.Scale + 3);
+            };
+
+            view.Islands = new[] { (GlassPanel)header, (GlassPanel)left, (GlassPanel)right, (GlassPanel)stageTools,
+                (GlassPanel)stageStatus, (GlassPanel)footer, (GlassPanel)emptyWorkspace };
             view.Selected += SelectLayer;
             view.StartedChange += () => Checkpoint(null);
             view.FinishedChange += () => { card.Customized = true; RefreshInspector(false); MarkDirty(); };
@@ -151,33 +256,30 @@ namespace QslStudio
                 if (layer.Kind == LayerKind.Picture && layer.Image != null) AdjustPicture(layer);
                 if (layer.Kind == LayerKind.Text)
                 {
+                    if (rightClosed) { rightClosed = false; LayoutEditor(); }
                     if (showLayers) SetLayers(false);
                     activeText.Edit.Focus(); activeText.Edit.SelectAll();
                 }
             };
-            sideHint = L(stageStatus, "", 11, false, Ui.Quiet);
+            sideHint = L(footer, "", 11, false, Ui.Quiet);
             guideBtn = B(stageStatus, "", "grid", () => { view.Guides = !view.Guides; guideBtn.Chosen = view.Guides; guideBtn.Invalidate(); view.Invalidate(); }, "参考线与 1 mm 吸附；拖动时按 Alt 暂时关闭吸附");
-            guideBtn.Pill = guideBtn.Border = true;
-            zoomTools = Pane(stageStatus, 20);
+            zoomTools = Pn(stageStatus);
             minusBtn = B(zoomTools, "", "minus", () => view.StepZoom(1 / 1.22f), "缩小画布");
             zoomText = L(zoomTools, "100%", 12, true, Ui.Ink); zoomText.TextAlign = ContentAlignment.MiddleCenter;
             plusBtn = B(zoomTools, "", "add", () => view.StepZoom(1.22f), "放大画布");
             fitBtn = B(zoomTools, "", "fit", () => view.Fit(), "适合窗口；鼠标中键可平移");
-            minusBtn.Pill = plusBtn.Pill = fitBtn.Pill = true;
 
-            propertyTabs = Pane(right, 19, true);
+            propertyTabs = Pane(right, true);
             propertiesBtn = B(propertyTabs, "属性", "", () => SetLayers(false), "设置选中元素的字体、大小和位置");
             layersBtn = B(propertyTabs, "图层", "layers", () => SetLayers(true), "查看和选中当前面的图层");
-            propertiesBtn.Pill = layersBtn.Pill = true;
             layerList = new ListBox { Font = Ui.F(13, false), BackColor = Ui.Surface, ForeColor = Ui.Ink, BorderStyle = BorderStyle.None, IntegralHeight = false, AccessibleName = "当前面图层", Visible = false };
             right.Controls.Add(layerList);
             layerList.SelectedIndexChanged += delegate { if (!sync && layerList.SelectedItem is Pick) SelectLayer(((Pick)layerList.SelectedItem).Id); };
-            layerList.DoubleClick += delegate { if (layerList.SelectedItem != null) SetLayers(false); };
+            ConfigureLayers();
             projectStatus = L(footer, "", 11, true, Ui.Ink);
             tipsStatus = L(footer, "", 11, false, Ui.Quiet);
             storageBtn = B(footer, "存储位置", "", EditStorage, "选择台站资料和缓存目录");
             aboutBtn = B(footer, "用户手册", "help", Help, "查看操作说明和快捷键（F1）");
-            storageBtn.Pill = aboutBtn.Pill = true;
         }
 
         private void BuildFields()
@@ -255,44 +357,15 @@ namespace QslStudio
             leftScroll.AutoScrollPosition = Point.Empty;
             leftScroll.SuspendLayout();
             int x = 7, y = 7;
-            string[] labels = group == 0 ? new[] { "own", "location", "operator", "grid", "cq|itu", "rig", "antenna", "power", "address", "email", "signature", "activity", "reference" }
-                : new[] { "other", "date|utc", "mhz|mode", "rst", "confirm", "via", "reply", "note" };
-            if (group == 1)
-            {
-                switch (backTemplate)
-                {
-                    case "bureau":
-                        var rows = new List<string>(labels);
-                        rows.InsertRange(4, new[] { "date2|utc2", "mhz2|mode2", "rst2", "date3|utc3", "mhz3|mode3", "rst3" });
-                        labels = rows.ToArray();
-                        break;
-                    case "postal": labels = new[] { "other", "date|utc", "mhz|mode", "rst", "reply", "recipient" }; break;
-                    case "portrait-postal":
-                    case "postal-cn": labels = new[] { "other", "date|utc", "mhz|mode", "rst", "reply", "postcode", "recipient" }; break;
-                    case "blank":
-                    case "portrait-blank": labels = new[] { "other", "date|utc", "mhz|mode", "rst", "confirm", "via", "reply", "note", "recipient" }; break;
-                    case "label": labels = new[] { "other", "date|utc", "mhz|mode", "rst", "via", "note" }; break;
-                    case "satellite": labels = new[] { "other", "otherGrid", "sat", "date|utc", "mhz", "mhzRx", "mode|rst", "via", "note" }; break;
-                    case "swl": labels = new[] { "other", "worked", "date|utc", "mhz|mode", "rst", "note" }; break;
-                    case "eyeball": labels = new[] { "other", "date|utc", "venue" }; break;
-                    case "callsign": labels = new[] { "other", "confirm", "date|utc", "mhz", "mode|rst", "via", "worked", "venue", "reply", "note" }; break;
-                    case "handwritten": labels = new[] { "other", "date|utc", "mhz", "mode|rst", "via", "note" }; break;
-                    case "contest": labels = new[] { "other", "date|utc", "mhz", "mode|rst", "stx|srx", "via", "note" }; break;
-                    case "open-note": labels = new[] { "other", "date|utc", "mhz", "mode|rst", "reply", "note" }; break;
-                    case "portrait-photo":
-                    case "portrait-log": labels = new[] { "other", "date|utc", "mhz|mode", "rst", "reply", "via", "note" }; break;
-                }
-            }
-            fields["other"].Caption.Text = group == 1 && backTemplate == "swl" ? "收听者呼号" : fields["other"].Field.Label;
-            fields["mhz"].Caption.Text = backTemplate == "satellite" ? "上行频率（MHz）" :
-                backTemplate == "callsign" || backTemplate == "handwritten" || backTemplate == "contest" || backTemplate == "open-note" ? fields["mhz"].Field.Label : "频率（MHz）";
-            if (Templates.IsPortrait(backTemplate)) fields["mhz"].Caption.Text = "MHz / 频段";
+            string[] labels = Templates.FieldsFor(backTemplate, group);
+            fields["other"].Caption.Text = Templates.OtherCaption(backTemplate, fields["other"].Field.Label);
+            fields["mhz"].Caption.Text = Templates.FrequencyCaption(backTemplate);
             foreach (var item in fields.Values)
             { item.Caption.Visible = false; item.Box.Visible = false; if (item.Choices != null) item.Choices.Visible = false; }
             int tab = 0;
             profileBtn.Visible = group == 0;
             logBtn.Visible = nowBtn.Visible = group == 1;
-            logBtn.Text = width < 145 ? "导入 ADIF…" : "导入 ADIF 日志…";
+            logBtn.Text = width < 145 ? "导入 ADIF" : "导入 ADIF 日志…";
             var firstAction = group == 0 ? profileBtn : logBtn;
             Ui.Put(firstAction, x, y, width, 31); firstAction.TabIndex = tab++; y += 42;
             if (group == 1) { Ui.Put(nowBtn, x, y, width, 29); nowBtn.TabIndex = tab++; y += 38; }
@@ -362,112 +435,182 @@ namespace QslStudio
             laidOutSize = ClientSize;
             int w = (int)Math.Round(ClientSize.Width / Ui.Scale), h = (int)Math.Round(ClientSize.Height / Ui.Scale);
             bool compact = w < 1040, narrow = w < 855;
-            const int head = 61, foot = 36;
-            int gap = narrow ? 7 : 12;
+            const int head = 70, foot = 64;
+            const int gap = 11;
             int lw = narrow ? 178 : compact ? 206 : 230;
             int rw = narrow ? 196 : compact ? 217 : 234;
             int inner = w - gap * 2;
+            int available = Math.Max(0, inner - 2 * gap - 292);
+            lw = leftClosed ? 0 : Math.Min(leftWidth > 0 ? leftWidth : lw, Math.Max(178, available - (rightClosed ? 0 : 196)));
+            rw = rightClosed ? 0 : Math.Min(rightWidth > 0 ? rightWidth : rw, Math.Max(196, available - lw));
+            left.Visible = leftGrip.Visible = hasDocument && !leftClosed;
+            right.Visible = rightGrip.Visible = hasDocument && !rightClosed;
+            toggleLeft.Visible = toggleRight.Visible = hasDocument;
+            toggleLeft.Chosen = leftClosed;
+            toggleRight.Chosen = rightClosed;
+            toggleLeft.Invalidate();
+            toggleRight.Invalidate();
             int mid = Math.Max(120, inner - lw - rw - gap * 2);
             int body = Math.Max(120, h - head - foot);
-            Ui.Put(header, gap, 9, inner, 44);
+            int headerWidth = hasDocument ? inner : 316;
+            Ui.Put(header, gap, gap, headerWidth, 48);
             const int fileButton = 69, materialButton = 139;
-            int fileWidth = hasDocument ? 256 : 153;
-            int materialX = inner - materialButton - (hasDocument ? 123 : 3);
-            Ui.Put(fileTools, 0, 0, fileWidth, 44);
+            int fileWidth = hasDocument ? 253 : 150;
+            Ui.Put(toggleLeft, 266, 7, 32, 33);
+            Ui.Put(toggleRight, 300, 7, 32, 33);
+            int materialX = headerWidth - materialButton - (hasDocument ? 123 : 3);
+            Ui.Put(fileTools, 6, 3, fileWidth, 42);
             Ui.Put(newBtn, 7, 4, fileButton, 33);
             Ui.Put(openBtn, 7 + fileButton, 4, fileButton, 33);
             Ui.Put(saveBtn, 7 + 2 * fileButton, 4, fileButton, 33);
             Ui.Put(moreBtn, 7 + 3 * fileButton, 4, 34, 33);
-            Ui.Put(title, fileWidth + 8, 1, Math.Max(0, materialX - fileWidth - 16), 37);
-            Ui.Put(materialsBtn, materialX, 2, materialButton, 37);
-            Ui.Put(exportBtn, inner - 115, 2, 112, 37);
-            Ui.Put(left, gap, head, lw, body);
-            Ui.Put(center, lw + gap * 2, head, mid, body);
-            Ui.Put(right, lw + mid + gap * 3, head, rw, body);
-            Ui.Put(footer, gap, h - foot, inner, foot);
-            Ui.Put(emptyWorkspace, gap, head + (body - 44) / 2, inner, 44);
-            LayoutFooter(inner, foot);
+            Ui.Put(title, 334, 5, Math.Max(0, materialX - 342), 37);
+            Ui.Put(materialsBtn, materialX - 4, 6, materialButton, 37);
+            Ui.Put(exportBtn, inner - 118, 6, 112, 37);
+            if (!leftClosed) Ui.Put(left, gap, head, lw, body);
+            view.Bounds = ClientRectangle;
+            view.RefreshGlass();
+            view.Invalidate();
+            if (!rightClosed) Ui.Put(right, lw + mid + gap * 3, head, rw, body);
+            int footerWidth = hasDocument ? inner - 222 : FooterButtonsWidth();
+            sideHint.Visible = hasDocument;
+            Ui.Put(footer, hasDocument ? gap : w - gap - footerWidth, h - 53, footerWidth, 42);
+            int welcomeY = head + (body - welcomeHeight) / 2;
+            Ui.Put(emptyWorkspace, (w - 626) / 2, welcomeY, 626, welcomeHeight);
+            Ui.Put(leftGrip, gap + lw, head + body / 2 - 18, gap, 36);
+            Ui.Put(rightGrip, gap * 2 + lw + mid, head + body / 2 - 18, gap, 36);
+            LayoutFooter(footerWidth, 42);
             if (!hasDocument) { ResumeLayout(); return; }
 
-            Ui.Put(templateTitle, 17, 8, lw - 34, 25);
-            Ui.Put(fieldTabs, 12, 37, lw - 24, 37);
-            Ui.Put(stationBtn, 6, 4, (lw - 36) / 2, 26); Ui.Put(qsoBtn, (lw - 24) / 2, 4, (lw - 36) / 2, 26);
-            Ui.Put(leftScroll, 10, 75, lw - 22, body - 87);
-            LayoutFields();
+            if (!leftClosed)
+            {
+                Ui.Put(templateTitle, 17, 8, lw - 34, 25);
+                Ui.Put(fieldTabs, 12, 37, lw - 24, 37);
+                Ui.Put(stationBtn, 6, 4, (lw - 36) / 2, 26); Ui.Put(qsoBtn, (lw - 24) / 2, 4, (lw - 36) / 2, 26);
+                Ui.Put(leftScroll, 10, 75, lw - 22, body - 87);
+                LayoutFields();
+            }
+            LayoutStage(lw + gap * 2, head, mid, body);
 
-            LayoutStage(mid, body);
-
-            Ui.Put(propertyTabs, 11, 9, rw - 22, 42);
-            Ui.Put(propertiesBtn, 6, 4, (rw - 34) / 2, 31); Ui.Put(layersBtn, (rw - 22) / 2, 4, (rw - 34) / 2, 31);
-            Ui.Put(layerPick, 17, 56, rw - 35, 29);
-            Ui.Put(inspector, 9, 90, rw - 21, body - 103);
-            Ui.Put(layerList, 16, 58, rw - 34, body - 73);
-            LayoutInspector();
+            if (!rightClosed)
+            {
+                Ui.Put(propertyTabs, 11, 9, rw - 22, 42);
+                Ui.Put(propertiesBtn, 6, 4, (rw - 34) / 2, 31); Ui.Put(layersBtn, (rw - 22) / 2, 4, (rw - 34) / 2, 31);
+                Ui.Put(layerPick, 17, 56, rw - 35, 29);
+                Ui.Put(inspector, 9, 90, rw - 21, body - 103);
+                Ui.Put(layerList, 16, 58, rw - 34, body - 73);
+                LayoutInspector();
+            }
             ResumeLayout();
+        }
+
+        private int FooterButtonsWidth()
+        {
+            int width = 12;
+            foreach (var button in new[] { storageBtn, aboutBtn })
+                if (button == aboutBtn || hasDocument) width += Ui.TextWidth(button.Text, button.Font) + (button == aboutBtn ? 40 : 24);
+            return width;
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            LayoutEditor();
         }
 
         private void LayoutFooter(int inner, int foot)
         {
-            int hintStart = Math.Min(280, inner / 3 + 11);
-            Ui.Put(projectStatus, 8, 0, hintStart - 15, foot - 3);
-            Ui.Put(tipsStatus, hintStart, 0, inner - hintStart - 200, foot - 3);
-            Ui.Put(storageBtn, inner - 189, 1, 88, 30);
-            Ui.Put(aboutBtn, inner - 99, 1, 96, 30);
+            tipsStatus.Visible = hasDocument;
+            int hintStart = Math.Min(164, Math.Max(144, inner / 4));
+            int statusWidth = inner < 650 ? 0 : 94;
+            projectStatus.Visible = hasDocument && statusWidth > 0;
+            Ui.Put(sideHint, 12, 0, hintStart - 14, foot);
+            Ui.Put(projectStatus, hintStart, 0, statusWidth, foot);
+            Ui.Put(tipsStatus, hintStart + statusWidth, 0, Math.Max(0,inner - hintStart - statusWidth - FooterButtonsWidth()), foot);
+            int edge = inner - 6;
+            foreach (var button in new[] { aboutBtn, storageBtn })
+            {
+                if (button == storageBtn && !hasDocument) continue;
+                int width = Ui.TextWidth(button.Text, button.Font) + (button == aboutBtn ? 40 : 24);
+                edge -= width;
+                Ui.Put(button, edge, 6, width, 30);
+            }
         }
 
         private void UpdateWorkspace()
         {
-            left.Visible = center.Visible = right.Visible = hasDocument;
+            left.Visible = stageTools.Visible = stageStatus.Visible = right.Visible = hasDocument;
             saveBtn.Visible = moreBtn.Visible = exportBtn.Visible = title.Visible = hasDocument;
+            storageBtn.Visible = hasDocument;
             emptyWorkspace.Visible = !hasDocument;
         }
 
-        private void LayoutStage(int mid, int body)
+        private void LayoutStage(int leftEdge, int top, int mid, int body)
         {
-            const int history = 65, inserts = 424, gap = 8, row = 44;
-            const int commands = history + gap + inserts;
-            int chooser = Math.Min(106, (mid - gap) / 2);
-            int pages = Math.Min(126, mid - chooser - gap);
-            bool stacked = mid < pages + chooser + commands + 2 * gap;
-            bool narrowTools = mid < commands;
-            bool historyFitsAbove = narrowTools && mid >= pages + chooser + history + 2 * gap;
-            bool threeRows = narrowTools && !historyFitsAbove;
-            int tools = row * (stacked ? (threeRows ? 3 : 2) : 1);
-            Ui.Put(stageTools, 0, 0, mid, tools);
-            Ui.Put(pageTabs, 0, 0, pages, 43);
-            int tab = (pages - 12) / 2;
-            Ui.Put(frontBtn, 6, 5, tab, 29); Ui.Put(backBtn, 6 + tab, 5, tab, 29);
-            templateBtn.Text = chooser >= 88 ? "更换模板" : chooser >= 60 ? "模板" : "";
-            Ui.Put(templateBtn, mid - chooser, 4, chooser, 33);
+            view.Workspace = new Rectangle(Ui.P(leftEdge), Ui.P(top + 52), Ui.P(mid), Ui.P(body - 52));
+            int bar = Math.Min(mid, 732);
+            Ui.Put(stageTools, leftEdge + (mid - bar) / 2, top, bar, 46);
+            mid = bar - 6;
+            Ui.Put(pageTabs, 6, 5, 118, 36);
+            Ui.Put(frontBtn, 3, 3, 56, 30);
+            Ui.Put(backBtn, 59, 3, 56, 30);
+            bool historyFits = mid >= 352;
+            historyTools.Visible = historyFits;
+            Ui.Put(historyTools, 128, 3, 64, 40);
+            Ui.Put(undoBtn, 0, 4, 32, 32);
+            Ui.Put(redoBtn, 32, 4, 32, 32);
+            int start = historyFits ? 200 : 128;
+            Ui.Put(templateBtn, mid - 103, 7, 103, 32);
+            int space = mid - start - 107;
+            bool full = space >= 412;
+            overflow.Visible = !full;
+            Ui.Put(overflow, mid - 141, 7, 34, 32);
+            if (!full) space -= 38;
+            Ui.Put(insertTools, start, 3, space, 40);
+            int x = 0;
+            foreach (ButtonX item in new[] { textBtn, picBtn, coverBtn, libraryBtn, drawingBtn })
+            {
+                int width = item == drawingBtn ? 108 : item == libraryBtn ? 96 : item == coverBtn ? 68 : 70;
+                item.Visible = x + width <= space;
+                Ui.Put(item, x, 4, width, 32);
+                x += width;
+            }
 
-            int toolX = stacked ? (mid - commands) / 2 : pages + gap + (mid - pages - chooser - commands - 2 * gap) / 2;
-            int toolY = stacked ? row : 0;
-            int historyX = narrowTools ? (historyFitsAbove ? (pages + mid - chooser - history) / 2 : (mid - history) / 2) : toolX;
-            Ui.Put(historyTools, historyX, historyFitsAbove ? 0 : toolY, history, 42);
-            Ui.Put(undoBtn, 6, 4, 26, 31); Ui.Put(redoBtn, 33, 4, 26, 31);
-            int insertWidth = Math.Min(mid, inserts);
-            int insertX = narrowTools ? (mid - insertWidth) / 2 : toolX + history + gap;
-            Ui.Put(insertTools, insertX, threeRows ? 2 * row : toolY, insertWidth, 42);
-            bool iconsOnly = insertWidth < inserts;
-            int item = iconsOnly ? (insertWidth - 12) / 5 : 68;
-            textBtn.Text = iconsOnly ? "" : "文字"; picBtn.Text = iconsOnly ? "" : "图片";
-            coverBtn.Text = iconsOnly ? "" : "底图 ▾"; libraryBtn.Text = iconsOnly ? "" : "协会标志";
-            coverBtn.IconKey = iconsOnly ? "cover" : "";
-            Ui.Put(textBtn, 6, 4, item, 31); Ui.Put(picBtn, 6 + item, 4, item, 31);
-            int logoWidth = iconsOnly ? item : 96;
-            Ui.Put(coverBtn, 6 + 2 * item, 4, item, 31); Ui.Put(libraryBtn, 6 + 3 * item, 4, logoWidth, 31);
-            drawingBtn.Text = iconsOnly ? (item >= 68 ? "绘图" : "") : "绘图 / 模块";
-            Ui.Put(drawingBtn, 6 + 3 * item + logoWidth, 4, insertWidth - 12 - 3 * item - logoWidth, 31);
+            Ui.Put(stageStatus, (int)Math.Round(ClientSize.Width / Ui.Scale) - 222, top + body + 11, 211, 42);
+            Ui.Put(guideBtn, 6, 5, 32, 32);
+            Ui.Put(zoomTools, 40, 1, 165, 40);
+            Ui.Put(minusBtn, 0, 4, 34, 32);
+            Ui.Put(zoomText, 34, 4, 56, 32);
+            Ui.Put(plusBtn, 90, 4, 34, 32);
+            Ui.Put(fitBtn, 128, 4, 34, 32);
+        }
 
-            Ui.Put(view, 0, tools, mid, body - tools - 42);
-            Ui.Put(stageStatus, 0, body - 42, mid, 41);
-            int zoom = Math.Min(147, mid - 40), zoomLabel = Math.Min(45, zoom / 3);
-            int z = (zoom - zoomLabel - 12) / 3;
-            Ui.Put(zoomTools, mid - zoom, 0, zoom, 41);
-            Ui.Put(guideBtn, mid - zoom - 40, 4, 34, 31);
-            Ui.Put(minusBtn, 6, 4, z, 30); Ui.Put(zoomText, 6 + z, 4, zoomLabel, 30);
-            Ui.Put(plusBtn, 6 + z + zoomLabel, 4, z, 30); Ui.Put(fitBtn, 6 + 2 * z + zoomLabel, 4, z, 30);
-            Ui.Put(sideHint, 4, 1, mid - zoom - 50, 36);
+        private static void DrawDivider(Graphics g, float x)
+        {
+            using (var pen = new Pen(Ui.BorderStrong))
+                g.DrawLine(pen, Ui.P(x), Ui.P(10), Ui.P(x), Ui.P(30));
+        }
+
+        private void ShowOverflow()
+        {
+            if (overflowMenu.Items.Count == 0)
+            {
+                overflowMenu.AddCommand("撤销", "undo", () => MoveHistory(false));
+                overflowMenu.AddCommand("重做", "redo", () => MoveHistory(true));
+                overflowMenu.AddCommand("文字", "text", AddText);
+                overflowMenu.AddCommand("图片", "image", () => ImportPicture(false));
+                overflowMenu.AddCommand("底图", "cover", ShowCoverTools);
+                overflowMenu.AddCommand("协会标志", "assets", ShowAssets);
+                overflowMenu.AddCommand("绘图 / 模块", "draw", ShowDrawingMenu);
+            }
+            int i = 0;
+            foreach (var button in new[] { undoBtn, redoBtn, textBtn, picBtn, coverBtn, libraryBtn, drawingBtn })
+            {
+                var item = overflowMenu.Items[i++];
+                item.Available = !button.Visible;
+                item.Enabled = button.Enabled;
+            }
+            overflowMenu.Show(overflow, new Point(0, overflow.Height));
         }
 
         private void SetLayers(bool visible)
@@ -521,9 +664,13 @@ namespace QslStudio
         { undoBtn.Enabled = undo.Count > 0; redoBtn.Enabled = redo.Count > 0; }
         private void MarkDirty()
         {
+            TrackImages();
+            if (!Dirty) ClearRecovery();
+            else recoveryPending = true;
             if (card.Example && !card.IsDemo) card.Example = false;
             string name = string.IsNullOrEmpty(path) ? (materialEditor ? "加工设计" : card.IsDemo ? "示例卡片" : "未命名卡片") : Path.GetFileNameWithoutExtension(path);
             projectStatus.Text = Dirty ? "有未保存的修改" : (path == null ? "" : "已保存");
+            tips.SetToolTip(title, projectStatus.Text);
             title.Text = name + (Dirty ? "  *" : "");
             clearBtn.Text = card.IsDemo ? "清空示例资料" : group == 0 ? "清空台站资料" : "清空通联资料";
             view.InvalidateContent();

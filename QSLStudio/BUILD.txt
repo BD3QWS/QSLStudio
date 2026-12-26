@@ -15,3 +15,7 @@ The build uses the .NET Framework csc.exe shipped in Windows. It renders two
 preview thumbnails for each built-in template, then embeds the thumbnails,
 open-licensed logos and ICO. See ASSETS.txt for image rights. No runtime
 installer, .NET reference assemblies or restricted logos are redistributed.
+
+Append -Test to build and run the regression suite with the same x86
+compiler and .NET 4.0 references. The tests use a temporary folder,
+require no printer, and do not send any print jobs.

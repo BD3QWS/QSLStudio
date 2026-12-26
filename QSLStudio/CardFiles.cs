@@ -198,74 +198,82 @@ namespace QslStudio
                 encoded.Add(key, a);
             }
             var decoded = new Dictionary<string, Art>();
-            var ids = new HashSet<string>();
-            long pixels = 0;
-            foreach (var el in root.Element("layers").Elements("layer"))
+            try
             {
-                if (p.Layers.Count >= Project.MaxLayers) throw new InvalidDataException("工程的元素数量太多。");
-                LayerKind kind;
-                if (!Enum.TryParse<LayerKind>(Attr(el, "kind", ""), out kind) || !Enum.IsDefined(typeof(LayerKind), kind))
-                    throw new InvalidDataException("工程中有不支持的元素类型。");
-                var layer = new Layer { Kind = kind };
-                layer.Id = Cut(Attr(el, "id", layer.Id), 60);
-                if (!ids.Add(layer.Id)) throw new InvalidDataException("工程的元素索引有重复。");
-                layer.Name = Cut(Attr(el, "name", "元素"), 64);
-                layer.Side = (int)Number(el, "side", 0, 0, 1);
-                if (single && layer.Side != face) throw new InvalidDataException("单面模板含有另一面的图层。");
-                layer.Field = Attr(el, "field", "");
-                if (Field.Find(layer.Field) == null) layer.Field = "";
-                layer.Text = Cut(el.Element("text") == null ? "" : el.Element("text").Value, 420);
-                layer.X = Number(el, "x", 0, -p.Width, p.Width - 1);
-                layer.Y = Number(el, "y", 0, -p.Height, p.Height - 1);
-                layer.W = Number(el, "w", 300, 1, 2 * p.Width);
-                layer.H = Number(el, "h", 75, 1, 2 * p.Height);
-                layer.Size = Number(el, "size", 12, 1, 180);
-                layer.Font = Cut(Attr(el, "font", "Arial"), 125);
-                layer.Style = (FontStyle)(int)Number(el, "style", 0, 0, 3);
-                layer.Align = (StringAlignment)(int)Number(el, "align", 0, 0, 2);
-                layer.Color = ReadColor(Attr(el, "color", "182C2B"), layer.Color);
-                layer.Fit = Attr(el, "fit", "true") == "true";
-                layer.Hidden = Attr(el, "hidden", "false") == "true";
-                layer.Cover = Attr(el, "cover", "false") == "true";
-                layer.Symbol = Cut(Attr(el, "symbol", "radio"), 30);
-                if (kind == LayerKind.Picture && (version == "3" || version == "4"))
+                var ids = new HashSet<string>();
+                long pixels = 0;
+                foreach (var el in root.Element("layers").Elements("layer"))
                 {
-                    PictureFit fit;
-                    if (Enum.TryParse(Attr(el, "imageFit", ""), out fit) && Enum.IsDefined(typeof(PictureFit), fit))
-                        layer.ImageFit = fit;
-                    float x = Number(el, "cropX", 0, 0, 1), y = Number(el, "cropY", 0, 0, 1);
-                    float w = Number(el, "cropWidth", 0, 0, 1 - x), h = Number(el, "cropHeight", 0, 0, 1 - y);
-                    if (w >= .000001f && h >= .000001f) layer.ImageCrop = new RectangleF(x, y, w, h);
-                }
-                var stroke = el.Element("stroke");
-                if (version == "4" && CardDrawing.IsDrawing(layer) && stroke != null)
-                {
-                    var points = new List<PointF>();
-                    foreach (var point in stroke.Elements("point"))
+                    if (p.Layers.Count >= Project.MaxLayers) throw new InvalidDataException("工程的元素数量太多。");
+                    LayerKind kind;
+                    if (!Enum.TryParse<LayerKind>(Attr(el, "kind", ""), out kind) || !Enum.IsDefined(typeof(LayerKind), kind))
+                        throw new InvalidDataException("工程中有不支持的元素类型。");
+                    var layer = new Layer { Kind = kind };
+                    layer.Id = Cut(Attr(el, "id", layer.Id), 60);
+                    if (!ids.Add(layer.Id)) throw new InvalidDataException("工程的元素索引有重复。");
+                    layer.Name = Cut(Attr(el, "name", "元素"), 64);
+                    layer.Side = (int)Number(el, "side", 0, 0, 1);
+                    if (single && layer.Side != face) throw new InvalidDataException("单面模板含有另一面的图层。");
+                    layer.Field = Attr(el, "field", "");
+                    if (Field.Find(layer.Field) == null) layer.Field = "";
+                    layer.Text = Cut(el.Element("text") == null ? "" : el.Element("text").Value, 420);
+                    layer.X = Number(el, "x", 0, -p.Width, p.Width - 1);
+                    layer.Y = Number(el, "y", 0, -p.Height, p.Height - 1);
+                    layer.W = Number(el, "w", 300, 1, 2 * p.Width);
+                    layer.H = Number(el, "h", 75, 1, 2 * p.Height);
+                    layer.Size = Number(el, "size", 12, 1, 180);
+                    layer.Font = Cut(Attr(el, "font", "Arial"), 125);
+                    layer.Style = (FontStyle)(int)Number(el, "style", 0, 0, 3);
+                    layer.Align = (StringAlignment)(int)Number(el, "align", 0, 0, 2);
+                    layer.Color = ReadColor(Attr(el, "color", "182C2B"), layer.Color);
+                    layer.Fit = Attr(el, "fit", "true") == "true";
+                    layer.Hidden = Attr(el, "hidden", "false") == "true";
+                    layer.Cover = Attr(el, "cover", "false") == "true";
+                    layer.Symbol = Cut(Attr(el, "symbol", "radio"), 30);
+                    if (kind == LayerKind.Picture && (version == "3" || version == "4"))
                     {
-                        if (points.Count == CardDrawing.MaxPoints) throw new InvalidDataException("工程中的手绘笔迹点数过多。");
-                        points.Add(new PointF(Number(point, "x", 0, 0, 1), Number(point, "y", 0, 0, 1)));
+                        PictureFit fit;
+                        if (Enum.TryParse(Attr(el, "imageFit", ""), out fit) && Enum.IsDefined(typeof(PictureFit), fit))
+                            layer.ImageFit = fit;
+                        float x = Number(el, "cropX", 0, 0, 1), y = Number(el, "cropY", 0, 0, 1);
+                        float w = Number(el, "cropWidth", 0, 0, 1 - x), h = Number(el, "cropHeight", 0, 0, 1 - y);
+                        if (w >= .000001f && h >= .000001f) layer.ImageCrop = new RectangleF(x, y, w, h);
                     }
-                    layer.StrokePoints = points.ToArray();
-                }
-                string asset = Attr(el, "asset", "");
-                if (kind == LayerKind.Picture && asset.Length > 0)
-                {
-                    Art a;
-                    if (!decoded.TryGetValue(asset, out a))
+                    var stroke = el.Element("stroke");
+                    if (version == "4" && CardDrawing.IsDrawing(layer) && stroke != null)
                     {
-                        XElement e;
-                        if (!encoded.TryGetValue(asset, out e)) throw new InvalidDataException("工程缺少图片资源。");
-                        a = new Art(Convert.FromBase64String(e.Value));
-                        pixels += (long)a.Bitmap.Width * a.Bitmap.Height;
-                        if (pixels > 40000000) throw new InvalidDataException("工程内图片像素总量太大。");
-                        decoded.Add(asset, a);
+                        var points = new List<PointF>();
+                        foreach (var point in stroke.Elements("point"))
+                        {
+                            if (points.Count == CardDrawing.MaxPoints) throw new InvalidDataException("工程中的手绘笔迹点数过多。");
+                            points.Add(new PointF(Number(point, "x", 0, 0, 1), Number(point, "y", 0, 0, 1)));
+                        }
+                        layer.StrokePoints = points.ToArray();
                     }
-                    layer.Image = a;
+                    string asset = Attr(el, "asset", "");
+                    if (kind == LayerKind.Picture && asset.Length > 0)
+                    {
+                        Art a;
+                        if (!decoded.TryGetValue(asset, out a))
+                        {
+                            XElement e;
+                            if (!encoded.TryGetValue(asset, out e)) throw new InvalidDataException("工程缺少图片资源。");
+                            a = new Art(Convert.FromBase64String(e.Value));
+                            decoded.Add(asset, a);
+                            pixels += (long)a.Bitmap.Width * a.Bitmap.Height;
+                            if (pixels > 40000000) throw new InvalidDataException("工程内图片像素总量太大。");
+                        }
+                        layer.Image = a;
+                    }
+                    p.Layers.Add(layer);
                 }
-                p.Layers.Add(layer);
+                return p;
             }
-            return p;
+            catch
+            {
+                foreach (var art in decoded.Values) art.Dispose();
+                throw;
+            }
         }
     }
 
@@ -325,178 +333,44 @@ namespace QslStudio
         {
             using (var b = Render(p, side)) Files.Atomic(file, s => { if (png) b.Save(s, ImageFormat.Png); else WriteJpeg(b, s, 96L); });
         }
-        internal static void SavePdf(Project p, int[] sides, string file, bool bleed = false)
+        internal static void SavePdf(Project p, int[] sides, string file, int bleed = 0, bool marks = false, bool black = false)
         {
-            WriteCards(p, file, sides.Length, bleed, i => RenderPdfPage(p, sides[i], bleed), null);
+            VectorPdf.Write(file, p.Width, p.Height, sides.Length, bleed, marks, black,
+                (g,i) => CardPainter.Paint(g,p,sides[i],new RectangleF(0,0,p.Width,p.Height)));
         }
         internal static void SaveOverprint(Project card, int side, PointF offset, string file)
         {
-            if (!CardPainter.HasOverprintContent(card, side, offset))
-                throw new InvalidDataException("卡片范围内没有可套印的资料。请检查所选卡面和偏移量。");
-            WriteCards(card, file, 1, false, i => RenderOverprint(card, side, offset), null, true);
+            if (!CardPainter.HasOverprintContent(card, side, offset)) throw new InvalidDataException("当前卡面没有可套印的资料。");
+            VectorPdf.Write(file,card.Width,card.Height,1,0,false,true,
+                (g,i) => CardPainter.PaintOverprint(g,card,side,new RectangleF(0,0,card.Width,card.Height),offset));
         }
-
         internal static void SaveBatch(Project original, IList<Qso> records, string file, Action<int> progress)
         {
             Qso.CheckBatch(original, records);
-            var card = original.Copy();
-            WriteCards(card, file, records.Count * 2, false, i =>
-            {
-                if (i % 2 == 0) records[i / 2].Apply(card);
-                return Render(card, i % 2);
-            }, progress);
+            var p = original.Copy();
+            VectorPdf.Write(file,p.Width,p.Height,records.Count*2,0,false,false,delegate(Graphics g,int i) {
+                if (i%2 == 0) records[i/2].Apply(p);
+                CardPainter.Paint(g,p,i%2,new RectangleF(0,0,p.Width,p.Height));
+                if (progress != null) progress(i+1);
+            });
         }
         internal static void SaveAddressSheet(Project project, string file)
+        {
+            VectorPdf.Write(file,2100,2970,1,0,false,false,(g,i) => Labels(g,project));
+        }
+        internal static void Labels(Graphics g, Project project)
         {
             string address = project.Value("address").Trim();
             if (address.Length == 0) throw new InvalidDataException("请先在「本台」填写邮寄地址。");
             string name = (project.StationCall + "   " + project.Value("operator").Trim()).Trim();
-            const string width = "595.275591", height = "841.889764";
-            WritePdf(file, 1, width, height, "0 0 " + width + " " + height, i => RenderAddressSheet(name, address), null);
-        }
-        private static Bitmap RenderAddressSheet(string name, string address)
-        {
-            var page = new Bitmap(2480, 3508, PixelFormat.Format24bppRgb);
-            try
+            using (var edge = new Pen(Color.FromArgb(186,190,192),1.5f))
+            for (int row=0; row<7; row++)
+            for (int column=0; column<2; column++)
             {
-                page.SetResolution(300, 300);
-                using (var g = Graphics.FromImage(page))
-                using (var edge = new Pen(Color.FromArgb(186, 190, 192), 1.5f))
-                {
-                    g.Clear(Color.White);
-                    g.ScaleTransform(page.Width / 2100f, page.Height / 2970f);
-                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    for (int row = 0; row < 7; row++)
-                    for (int column = 0; column < 2; column++)
-                    {
-                        int x = 145 + column * 930, y = 145 + row * 390;
-                        g.DrawRectangle(edge, x, y, 880, 340);
-                        CardPainter.PaintAddress(g, name, address, x, y);
-                    }
-                }
-                return page;
+                int x=145+column*930, y=145+row*390;
+                g.PlotDrawRectangle(edge,x,y,880,340);
+                CardPainter.PaintAddress(g,name,address,x,y);
             }
-            catch { page.Dispose(); throw; }
-        }
-        private static void WriteCards(Project p, string file, int count, bool bleed,
-            Func<int, Bitmap> render, Action<int> progress, bool transparentPaper = false)
-        {
-            int margin = bleed ? Bleed : 0;
-            string w = Points(p.Width + 2 * margin), h = Points(p.Height + 2 * margin);
-            string trim = bleed ? string.Join(" ", Points(margin), Points(margin), Points(p.Width + margin), Points(p.Height + margin)) : "0 0 " + w + " " + h;
-            WritePdf(file, count, w, h, trim, render, progress, transparentPaper);
-        }
-        private static void WritePdf(string file, int count, string w, string h, string trim,
-            Func<int, Bitmap> render, Action<int> progress, bool transparentPaper = false)
-        {
-            Files.Atomic(file, stream =>
-            {
-                int info = 3 + count * 3;
-                var offsets = new long[info + 1];
-                Raw(stream, "%PDF-1.4\n");
-                stream.Write(new byte[] { 37, 226, 227, 207, 211, 10 }, 0, 6);
-                Obj(stream, offsets, 1, "<< /Type /Catalog /Pages 2 0 R >>");
-                var kids = new StringBuilder();
-                for (int i = 0; i < count; i++) kids.Append((3 + i * 3).ToString(Files.Inv)).Append(" 0 R ");
-                Obj(stream, offsets, 2, "<< /Type /Pages /Count " + count.ToString(Files.Inv) + " /Kids [ " + kids + "] >>");
-                for (int i = 0; i < count; i++)
-                {
-                    if (progress != null) progress(i);
-                    int page = 3 + i * 3, content = page + 1, img = page + 2;
-                    Obj(stream, offsets, page, string.Format(Files.Inv,
-                        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {0} {1}] /BleedBox [0 0 {0} {1}] /TrimBox [{4}] /Resources << /XObject << /Card {2} 0 R >> >> /Contents {3} 0 R >>", w, h, img, content, trim));
-                    byte[] commands = Encoding.ASCII.GetBytes("q\n" + w + " 0 0 " + h + " 0 0 cm\n/Card Do\nQ\n");
-                    Blob(stream, offsets, content, "", commands);
-                    using (var b = render(i))
-                    {
-                        string dict = string.Format(Files.Inv, "/Type /XObject /Subtype /Image /Width {0} /Height {1} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode", b.Width, b.Height);
-                        // A color-key mask leaves the preprinted paper undisturbed.
-                        if (transparentPaper) dict += " /Mask [255 255 255 255 255 255]";
-                        Blob(stream, offsets, img, dict, ZlibRgb(b));
-                    }
-                }
-                string date = DateTime.UtcNow.ToString("'D:'yyyyMMddHHmmss'Z'", Files.Inv);
-                Obj(stream, offsets, info, "<< /CreationDate (" + date + ") /ModDate (" + date + ") >>");
-                if (progress != null) progress(count);
-                long xref = stream.Position;
-                Raw(stream, "xref\n0 " + offsets.Length.ToString(Files.Inv) + "\n0000000000 65535 f \n");
-                for (int j = 1; j < offsets.Length; j++) Raw(stream, offsets[j].ToString("D10", Files.Inv) + " 00000 n \n");
-                Raw(stream, "trailer\n<< /Root 1 0 R /Info " + info.ToString(Files.Inv) +
-                    " 0 R /Size " + offsets.Length.ToString(Files.Inv) + " >>\nstartxref\n" + xref.ToString(Files.Inv) + "\n%%EOF\n");
-            });
-        }
-        private static Bitmap RenderPdfPage(Project p, int side, bool bleed)
-        {
-            var trim = Render(p, side);
-            if (!bleed) return trim;
-            // Reflect the artwork only outside the cut. Keep the original pixels at the trim size.
-            var page = new Bitmap(Pixels(p.Width + 2 * Bleed), Pixels(p.Height + 2 * Bleed), PixelFormat.Format24bppRgb);
-            page.SetResolution(Dpi, Dpi);
-            using (trim)
-            {
-                var source = trim.LockBits(new Rectangle(0, 0, trim.Width, trim.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-                try
-                {
-                    var target = page.LockBits(new Rectangle(0, 0, page.Width, page.Height), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
-                    try
-                    {
-                        int left = (page.Width - trim.Width) / 2, top = (page.Height - trim.Height) / 2;
-                        byte[] row = new byte[trim.Width * 3], extended = new byte[page.Width * 3];
-                        for (int y = 0; y < page.Height; y++)
-                        {
-                            int srcY = Reflected(y - top, trim.Height);
-                            Marshal.Copy(IntPtr.Add(source.Scan0, srcY * source.Stride), row, 0, row.Length);
-                            Buffer.BlockCopy(row, 0, extended, 3 * left, row.Length);
-                            for (int x = 0; x < page.Width; x++)
-                            {
-                                if (x >= left && x < left + trim.Width) continue;
-                                Buffer.BlockCopy(row, Reflected(x - left, trim.Width) * 3, extended, x * 3, 3);
-                            }
-                            Marshal.Copy(extended, 0, IntPtr.Add(target.Scan0, y * target.Stride), extended.Length);
-                        }
-                    }
-                    finally { page.UnlockBits(target); }
-                }
-                finally { trim.UnlockBits(source); }
-            }
-            return page;
-        }
-        private static int Reflected(int n, int length) { return n < 0 ? -n - 1 : n >= length ? 2 * length - n - 1 : n; }
-        private static byte[] ZlibRgb(Bitmap b)
-        {
-            using (var output = new MemoryStream())
-            {
-                output.WriteByte(0x78); output.WriteByte(0x9c);
-                uint a = 1, d = 0;
-                var data = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-                try
-                {
-                    var row = new byte[b.Width * 3];
-                    using (var def = new DeflateStream(output, CompressionMode.Compress, true))
-                    for (int y = 0; y < b.Height; y++)
-                    {
-                        Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
-                        for (int x = 0; x < row.Length; x += 3) { byte swap = row[x]; row[x] = row[x + 2]; row[x + 2] = swap; }
-                        foreach (byte v in row) { a = (a + v) % 65521u; d = (d + a) % 65521u; }
-                        def.Write(row, 0, row.Length);
-                    }
-                }
-                finally { b.UnlockBits(data); }
-                output.WriteByte((byte)(d >> 8)); output.WriteByte((byte)d);
-                output.WriteByte((byte)(a >> 8)); output.WriteByte((byte)a);
-                return output.ToArray();
-            }
-        }
-        private static void Raw(Stream s, string value)
-        { byte[] b = Encoding.ASCII.GetBytes(value); s.Write(b, 0, b.Length); }
-        private static void Obj(Stream s, long[] offsets, int id, string content)
-        { offsets[id] = s.Position; Raw(s, id.ToString(Files.Inv) + " 0 obj\n" + content + "\nendobj\n"); }
-        private static void Blob(Stream s, long[] offsets, int id, string dict, byte[] data)
-        {
-            offsets[id] = s.Position;
-            Raw(s, id.ToString(Files.Inv) + " 0 obj\n<< " + dict + " /Length " + data.Length.ToString(Files.Inv) + " >>\nstream\n");
-            s.Write(data, 0, data.Length);
-            Raw(s, "\nendstream\nendobj\n");
         }
     }
 }

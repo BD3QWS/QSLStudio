@@ -11,7 +11,7 @@ namespace QslStudio
         private ComboBox layerPick, fontPick;
         private Label editLabel, fontLabel, sizeLabel, colorLabel, strokeLabel, geomLabel, leftLabel, topLabel, widthLabel, heightLabel, emptyTitle, emptyText, layerHint, picHint;
         private InputBox activeText;
-        private NumericUpDown size, stroke, xPos, yPos, width, height;
+        private StudioNumber size, stroke, xPos, yPos, width, height;
         private ButtonX boldBtn, italicBtn, colorBtn, bgBtn, pageSizeBtn, aboveBtn, belowBtn, cloneBtn, hideBtn, deleteBtn, replaceBtn, cropBtn, leftAlign, centerAlign, rightAlign;
         private CheckBox fitText;
         private Control[] textControls, geometryControls;
@@ -27,25 +27,75 @@ namespace QslStudio
 
         private ComboBox Combo(Control parent, string name)
         {
-            var box = new ComboBox { Font = Ui.F(13, false), ForeColor = Ui.Ink, BackColor = Ui.White,
+            var box = new StudioCombo { Font = Ui.F(13, false), ForeColor = Ui.Ink, BackColor = Ui.White,
                 FlatStyle = FlatStyle.Flat, DropDownStyle = ComboBoxStyle.DropDownList, IntegralHeight = true, MaxDropDownItems = 13,
                 AccessibleName = name };
             parent.Controls.Add(box); return box;
         }
-        private NumericUpDown Num(string name, decimal min, decimal max, decimal inc, Action<Layer, float> apply)
+        private StudioNumber Num(string name, decimal min, decimal max, decimal inc, Action<Layer, float> apply)
         {
-            var c = new NumericUpDown { Font = Ui.F(13, false), Minimum = min, Maximum = max, DecimalPlaces = 1, Increment = inc,
-                BackColor = Ui.White, ForeColor = Ui.Ink, AccessibleName = name, ThousandsSeparator = false, BorderStyle = BorderStyle.FixedSingle };
+            var c = new StudioNumber { Font = Ui.F(13, false), Minimum = min, Maximum = max, DecimalPlaces = 1, Increment = inc,
+                BackColor = Ui.White, ForeColor = Ui.Ink, AccessibleName = name };
             c.ValueChanged += delegate { if (!sync) Mutate(c, l => apply(l, (float)c.Value), false); };
             c.Leave += delegate { editToken = null; };
             inspector.Controls.Add(c); return c;
         }
+        private void ConfigureLayers()
+        {
+            layerList.DrawMode = DrawMode.OwnerDrawFixed;
+            layerList.ItemHeight = Ui.P(34);
+            layerList.DrawItem += DrawLayer;
+            layerList.MouseClick += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left || e.X < layerList.ClientSize.Width - Ui.P(32)) return;
+                int index = layerList.IndexFromPoint(e.Location);
+                if (index < 0) return;
+                SelectLayer(((Pick)layerList.Items[index]).Id);
+                Mutate(null, l => l.Hidden = !l.Hidden, true);
+            };
+            layerList.MouseDoubleClick += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.X < layerList.ClientSize.Width - Ui.P(32) && layerList.IndexFromPoint(e.Location) >= 0)
+                    SetLayers(false);
+            };
+            layerList.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode != Keys.Space) return;
+                Mutate(null, l => l.Hidden = !l.Hidden, true);
+                e.SuppressKeyPress = true;
+            };
+        }
+
+        private void DrawLayer(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= layerList.Items.Count) return;
+            var layer = card.Find(((Pick)layerList.Items[e.Index]).Id);
+            if (layer == null) return;
+            Graphics g = e.Graphics;
+            var row = e.Bounds;
+            g.FillRectangle(Brushes.White, row);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int y = row.Top + (row.Height - Ui.P(16)) / 2;
+            if ((e.State & DrawItemState.Selected) != 0)
+            {
+                Ui.Block(g, Rectangle.Inflate(row, 0, -1), Ui.Tint, Color.Transparent, Ui.P(6));
+                using (var brush = new SolidBrush(Ui.Accent)) g.FillRectangle(brush, 0, y, Ui.P(3), Ui.P(16));
+            }
+            string icon = layer.Kind == LayerKind.Text ? "text" : layer.Kind == LayerKind.Picture ? "image" : "draw";
+            Glyph.Draw(g, icon, new Rectangle(Ui.P(9), y, Ui.P(16), Ui.P(16)), Ui.Quiet);
+            Glyph.Draw(g, layer.Hidden ? "hidden" : "eye", new Rectangle(row.Right - Ui.P(24), y, Ui.P(16), Ui.P(16)), Ui.Quiet);
+            TextRenderer.DrawText(g, layer.Name, layerList.Font, new Rectangle(Ui.P(31), row.Y,
+                Math.Max(0, row.Width - Ui.P(63)), row.Height), layer.Hidden ? Ui.Disabled : Ui.Ink,
+                TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        }
+
         private void BuildInspector()
         {
             layerPick = Combo(right, "选择当前面的元素");
             layerPick.SelectedIndexChanged += delegate
             { if (!sync) { var p = layerPick.SelectedItem as Pick; SelectLayer(p == null ? null : p.Id); } };
-            inspector = Pn(right); inspector.AutoScroll = true;
+            inspector = new ScrollPane(); right.Controls.Add(inspector);
             emptyTitle = L(inspector, "页面", 14, true, Ui.Ink);
             emptyText = L(inspector, "选中画布上的元素，即可调整属性。", 12, false, Ui.Quiet);
             emptyText.TextAlign = ContentAlignment.TopLeft;
@@ -160,7 +210,7 @@ namespace QslStudio
                 Ui.Put(layerHint, x, 1, w, 22); y = 29;
                 if (mode == 1)
                 {
-                    Ui.Put(editLabel, x, y, w, 18); Ui.Put(activeText, x, y + 20, w, 56); y += 83;
+                    Ui.Put(editLabel, x, y, w, 18); Ui.Put(activeText, x, y + 20, w, 76); y += 103;
                     Ui.Put(fontLabel, x, y, w, 18); Ui.Put(fontPick, x, y + 21, w, 26); y += 55;
                     y = LayoutNumberAndColor(sizeLabel, size, x, y, w);
                     const int alignment = 28, gap = 7;
@@ -213,7 +263,7 @@ namespace QslStudio
             Ui.Put(button, x, y, width, height);
         }
 
-        private int LayoutNumberAndColor(Label caption, NumericUpDown number, int x, int y, int width)
+        private int LayoutNumberAndColor(Label caption, StudioNumber number, int x, int y, int width)
         {
             const int gap = 9;
             int hexWidth = Math.Max(Ui.TextWidth("#DDDDDD", colorBtn.Font), Ui.TextWidth("#888888", colorBtn.Font)) + 12;
@@ -256,8 +306,13 @@ namespace QslStudio
                 if (showLayers)
                 {
                     layerList.BeginUpdate();
-                    layerList.Items.Clear();
-                    for (int i = 1; i < layerPick.Items.Count; i++) layerList.Items.Add(layerPick.Items[i]);
+                    int top = layerList.TopIndex;
+                    if (rebuild || layerList.Items.Count != layerPick.Items.Count - 1)
+                    {
+                        layerList.Items.Clear();
+                        for (int i = 1; i < layerPick.Items.Count; i++) layerList.Items.Add(layerPick.Items[i]);
+                        if (top >= 0 && top < layerList.Items.Count) layerList.TopIndex = top;
+                    }
                     layerList.SelectedIndex = index - 1;
                     layerList.EndUpdate();
                 }
@@ -291,7 +346,7 @@ namespace QslStudio
             });
             LayoutInspector();
         }
-        private static void SetNum(NumericUpDown c, float value)
+        private static void SetNum(StudioNumber c, float value)
         { c.Value = Math.Max(c.Minimum, Math.Min(c.Maximum, Math.Round((decimal)value, c.DecimalPlaces))); }
         private void Align(StringAlignment value) { Mutate(null, l => l.Align = value, true); }
         private void Mutate(object token, Action<Layer> edit, bool refresh)
@@ -310,7 +365,8 @@ namespace QslStudio
             var frame = l.PictureBounds(crop);
             float widthPixels = crop.Width * l.Image.Bitmap.Width, heightPixels = crop.Height * l.Image.Bitmap.Height;
             int dpi = (int)Math.Round(254 * Math.Min(widthPixels / frame.Width, heightPixels / frame.Height));
-            picHint.Text = dpi >= 300 ? "当前尺寸可满足 300 DPI。" : "按当前尺寸约 " + dpi + " DPI。印刷时建议缩小或换高清原图。";
+            picHint.ForeColor = dpi < 150 ? Color.FromArgb(159,70,12) : Ui.Quiet;
+            picHint.Text = dpi < 150 ? "仅 " + dpi + " DPI，低于 150 DPI。建议缩小图片或更换原图。" : dpi >= 300 ? "当前尺寸可满足 300 DPI。" : "按当前尺寸约 " + dpi + " DPI。印刷时建议缩小或换高清原图。";
         }
         private void ElementColor()
         {

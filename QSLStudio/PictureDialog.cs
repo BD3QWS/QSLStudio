@@ -34,12 +34,11 @@ namespace QslStudio
             int right = margin + leftWidth + gap, rightWidth = w - right - margin;
 
             LabelAt(this, draft.Cover ? "调整底图" : "调整图片", margin, 9, 230, 35, 20, true, Ui.Ink);
-            var modes = new GlassPanel(18, true);
+            var modes = new SegmentedControl();
             Controls.Add(modes); Ui.Put(modes, margin - 2, 49, 256, 40);
             fill = ButtonAt(modes, "等比铺满", "", 6, 4, 81, 30, () => Choose(PictureFit.Fill));
             fit = ButtonAt(modes, "等比适应", "", 88, 4, 81, 30, () => Choose(PictureFit.Fit));
             stretch = ButtonAt(modes, "自由拉伸", "", 170, 4, 81, 30, () => Choose(PictureFit.Stretch));
-            fill.Pill = fit.Pill = stretch.Pill = true;
             modeTips.SetToolTip(fill, "锁定选框比例，照片等比铺满卡面中的图片框");
             modeTips.SetToolTip(fit, "按原比例显示整个选区");
             modeTips.SetToolTip(stretch, "按图片框的宽和高分别缩放所选区域");
@@ -126,7 +125,7 @@ namespace QslStudio
             {
                 this.card = card; this.side = side;
                 SetStyle(Glass.Buffered | ControlStyles.ResizeRedraw, true);
-                BackColor = Color.FromArgb(225, 234, 245);
+                BackColor = Ui.CanvasDesk;
             }
 
             protected override void OnPaint(PaintEventArgs e)

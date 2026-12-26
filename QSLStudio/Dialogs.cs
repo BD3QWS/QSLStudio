@@ -46,21 +46,19 @@ namespace QslStudio
             if (originalPortrait) portraitIndex = TemplateIndex;
             else landscapeIndex = TemplateIndex;
             LabelAt(this, "模板", 20, 13, 61, 33, 17, true, Ui.Ink);
-            var file = new GlassPanel(20);
+            var file = new GlassPanel();
             Controls.Add(file); Ui.Put(file, 87, 9, 263, 42);
             file.Visible = !pickProject;
-            ButtonAt(file, "打开单面…", "open", 6, 4, 108, 30, () => Finish(TemplateAction.OpenSide)).Pill = true;
-            ButtonAt(file, side == 0 ? "保存当前正面…" : "保存当前反面…", "save", 115, 4, 142, 30, () => Finish(TemplateAction.SaveSide)).Pill = true;
-            var faces = new GlassPanel(20, true);
+            ButtonAt(file, "打开单面…", "open", 6, 4, 108, 30, () => Finish(TemplateAction.OpenSide));
+            ButtonAt(file, side == 0 ? "保存当前正面…" : "保存当前反面…", "save", 115, 4, 142, 30, () => Finish(TemplateAction.SaveSide));
+            var faces = new SegmentedControl();
             Controls.Add(faces); Ui.Put(faces, 412, 9, 180, 42);
             front = ButtonAt(faces, "预览正面", "", 6, 4, 84, 31, () => Preview(0));
             back = ButtonAt(faces, "预览反面", "", 90, 4, 84, 31, () => Preview(1));
-            front.Pill = back.Pill = true;
-            var directions = new GlassPanel(18, true);
+            var directions = new SegmentedControl();
             Controls.Add(directions); Ui.Put(directions, 16, 53, 148, 38);
             landscape = ButtonAt(directions, "横版", "", 6, 4, 68, 27, () => ShowOrientation(false));
             portrait = ButtonAt(directions, "竖版", "", 74, 4, 68, 27, () => ShowOrientation(true));
-            landscape.Pill = portrait.Pill = true;
             dimensions = LabelAt(this, "", 177, 53, 388, 33, 12, false, Ui.Quiet);
             gallery = new SurfacePanel();
             gallery.AutoScroll = true;
@@ -219,14 +217,19 @@ namespace QslStudio
     {
         private readonly ComboBox purpose, picker;
         private readonly RadioButton current, both;
-        private readonly CheckBox bleed;
+        private readonly ComboBox bleed;
+        private readonly CheckBox marks, black;
+        private readonly ButtonX print;
+        internal bool Direct { get; private set; }
+        internal bool Marks { get { return marks.Enabled && marks.Checked; } }
+        internal bool Black { get { return black.Enabled && black.Checked; } }
         private readonly Label formatLabel, hint, overprintHint;
         private readonly ButtonX next;
         internal bool MaterialRequested { get; private set; }
         internal bool OverprintRequested { get { return purpose.SelectedIndex == 2; } }
         internal int Format { get { return picker.SelectedIndex; } }
         internal bool Both { get { return both.Checked; } }
-        internal bool Bleed { get { return !OverprintRequested && Format == 0 && bleed.Checked; } }
+        internal int Bleed { get { return bleed.Enabled ? new[] {0,2,3}[bleed.SelectedIndex] : 0; } }
         internal bool Blank { get { return purpose.SelectedIndex == 0; } }
 
         internal ExportDialog(int side, Project card) : base("导出卡片", 468, 326)
@@ -245,10 +248,12 @@ namespace QslStudio
             Ui.Put(both, 22, 164, 145, 28);
             Ui.Put(current, 177, 164, 215, 28);
             hint = LabelAt(this, "", 22, 194, 424, 24, 11, false, Ui.Quiet);
-            bleed = new SurfaceCheckBox { Text = "预留 2 mm 出血（仅 PDF）", Font = Ui.F(12, false) };
-            Controls.Add(bleed);
-            Ui.Put(bleed, 22, 221, 423, 27);
-
+            bleed = Picker("PDF 出血", 221, "无出血", "出血 2 mm", "出血 3 mm");
+            Ui.Put(bleed,22,221,136,29);
+            marks = new SurfaceCheckBox { Text="裁切线", Font=Ui.F(12,false) };
+            black = new SurfaceCheckBox { Text="纯黑文字与线条", Font=Ui.F(12,false) };
+            Controls.Add(marks); Controls.Add(black);
+            Ui.Put(marks,169,221,94,29); Ui.Put(black,268,221,176,29);
             overprintHint = LabelAt(this, "将已填写的通联资料导出为同尺寸单面 PDF。可在预览中选择卡面，并校准套印位置。",
                 23, 130, 414, 69, 13, false, Ui.Ink);
             if (card.IsDemo) LabelAt(this, "旧版样卡。发卡前请核对通联资料。", 22, 250, 423, 19, 11, true, Color.FromArgb(130, 72, 34));
@@ -256,7 +261,8 @@ namespace QslStudio
             const int y = 271;
             ButtonAt(this, "PCB / 特殊材质…", "pcb", 22, y, 154, 36,
                 () => { MaterialRequested = true; DialogResult = DialogResult.OK; }).Border = true;
-            var cancel = ButtonAt(this, "取消", "", 224, y, 94, 36, () => DialogResult = DialogResult.Cancel);
+            print = ButtonAt(this,"直接打印…","",180,y,92,36,() => { Direct=true; DialogResult=DialogResult.OK; });
+            var cancel = ButtonAt(this, "取消", "", 275, y, 50, 36, () => DialogResult = DialogResult.Cancel);
             cancel.Border = true;
             next = ButtonAt(this, "保存文件…", "export", 327, y, 118, 36, () => DialogResult = DialogResult.OK);
             next.Primary = true;
@@ -270,7 +276,7 @@ namespace QslStudio
 
         private ComboBox Picker(string name, int y, params string[] entries)
         {
-            var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
+            var box = new StudioCombo { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
                 Font = Ui.F(13, false), AccessibleName = name };
             box.Items.AddRange(entries);
             Controls.Add(box);
@@ -283,7 +289,8 @@ namespace QslStudio
         {
             bool normal = !OverprintRequested;
             formatLabel.Visible = picker.Visible = both.Visible = current.Visible = hint.Visible = bleed.Visible = normal;
-            bleed.Enabled = normal && Format == 0;
+            print.Visible = marks.Visible = black.Visible = normal;
+            marks.Enabled = black.Enabled = bleed.Enabled = normal && Format == 0;
             overprintHint.Visible = !normal;
             next.Text = normal ? "保存文件…" : "套印预览…";
             hint.Text = !Both ? "导出当前卡面。" : Format == 0 ? "PDF 第 1 页为正面，第 2 页为反面。" : "分别保存正面和反面图片。";
@@ -356,12 +363,12 @@ namespace QslStudio
             this.stationCall = stationCall;
             int width = (int)Math.Round(ClientSize.Width / Ui.Scale);
             LabelAt(this, "协会和活动标志", 20, 10, width - 304, 29, 14, true, Ui.Ink);
-            group = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
+            group = new StudioCombo { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
                 Font = Ui.F(12, false), AccessibleName = "筛选协会", DropDownWidth = Ui.P(270) };
             Controls.Add(group); Ui.Put(group, width - 270, 12, 245, 28);
             group.Items.Add("全部协会和活动");
             int height = (int)Math.Round(ClientSize.Height / Ui.Scale);
-            var frame = new GlassPanel(16);
+            var frame = new GlassPanel();
             Controls.Add(frame); Ui.Put(frame, 12, 45, width - 24, height - 100);
             list = new SurfacePanel { AutoScroll = true };
             frame.Controls.Add(list); Ui.Put(list, 8, 7, width - 40, height - 115);
@@ -604,12 +611,23 @@ namespace QslStudio
     {
         internal const string ResourceName = "UserManual.txt";
 
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            if (Owner == null) return;
+            var area = Screen.FromControl(Owner).WorkingArea;
+            var center = Owner.Bounds;
+            Location = new Point(Math.Max(area.Left, Math.Min(area.Right - Width, center.Left + (center.Width - Width) / 2)),
+                Math.Max(area.Top, Math.Min(area.Bottom - Height, center.Top + (center.Height - Height) / 2)));
+        }
+
         internal HelpDialog() : base("用户手册", FitWidth(), FitHeight())
         {
             int width = (int)Math.Round(ClientSize.Width / Ui.Scale);
             int height = (int)Math.Round(ClientSize.Height / Ui.Scale);
-            var outline = new GlassPanel(14);
-            var paper = new GlassPanel(14);
+            StartPosition = FormStartPosition.CenterParent;
+            var outline = new GlassPanel();
+            var paper = new GlassPanel();
             Controls.Add(outline);
             Controls.Add(paper);
             Ui.Put(outline, 16, 16, 135, height - 77);
@@ -696,7 +714,7 @@ namespace QslStudio
             bool selected = (e.State & DrawItemState.Selected) != 0;
             var bounds = e.Bounds;
             if (selected)
-                Ui.Block(e.Graphics, RectangleF.Inflate(bounds, -1, -1), Color.FromArgb(219, 233, 252), Color.Transparent, Ui.P(7));
+                Ui.Block(e.Graphics, RectangleF.Inflate(bounds, -1, -1), Ui.Tint, Color.Transparent, Ui.P(7));
             else e.Graphics.FillRectangle(SystemBrushes.Window, bounds);
             bounds.Inflate(-Ui.P(8), 0);
             TextRenderer.DrawText(e.Graphics, topics.Items[e.Index].ToString(), e.Font, bounds, Ui.Ink,

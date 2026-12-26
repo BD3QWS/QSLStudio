@@ -51,14 +51,14 @@ namespace QslStudio
         {
             using (var pen = new Pen(layer.Color, layer.Size) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
-                if (layer.Symbol == Frame) graphics.DrawRectangle(pen, layer.X, layer.Y, layer.W, layer.H);
-                else if (layer.Symbol == Oval) graphics.DrawEllipse(pen, layer.Bounds);
+                if (layer.Symbol == Frame) graphics.PlotDrawRectangle(pen, layer.X, layer.Y, layer.W, layer.H);
+                else if (layer.Symbol == Oval) graphics.PlotDrawEllipse(pen, layer.Bounds);
                 else if (layer.StrokePoints != null && layer.StrokePoints.Length >= 2)
                 {
                     var points = new PointF[layer.StrokePoints.Length];
                     for (int i = 0; i < points.Length; i++)
                         points[i] = new PointF(layer.X + layer.StrokePoints[i].X * layer.W, layer.Y + layer.StrokePoints[i].Y * layer.H);
-                    graphics.DrawLines(pen, points);
+                    graphics.PlotDrawLines(pen, points);
                 }
             }
         }

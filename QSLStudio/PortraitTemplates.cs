@@ -105,27 +105,27 @@ namespace QslStudio
                 {
                     if (key == "portrait-log")
                     {
-                        g.DrawRectangle(pen, 46, 48, 808, 1283);
-                        g.DrawLine(pen, 345, 771, 555, 771);
+                        g.PlotDrawRectangle(pen, 46, 48, 808, 1283);
+                        g.PlotDrawLine(pen, 345, 771, 555, 771);
                     }
                     else
                     {
                         var cover = Templates.CoverFrame(key, 0);
                         Fill(g, Color.FromArgb(234, 239, 238), cover.X, cover.Y, cover.Width, cover.Height);
-                        if (key == "portrait-postal") g.DrawRectangle(pen, cover.X, cover.Y, cover.Width, cover.Height);
+                        if (key == "portrait-postal") g.PlotDrawRectangle(pen, cover.X, cover.Y, cover.Width, cover.Height);
                     }
                     return;
                 }
 
                 int header = Templates.PortraitHeader(key);
-                g.DrawLine(pen, 56, header + 171, 844, header + 171);
+                g.PlotDrawLine(pen, 56, header + 171, 844, header + 171);
                 int grid = header + 330;
                 if (key == "portrait-log")
                 {
                     var columns = Templates.HandwriteColumns;
                     for (int y = grid + 100; y <= grid + 316; y += 108)
                         for (int col = 0; col < columns.Length - 1; col++)
-                            g.DrawLine(pen, columns[col], y, columns[col + 1] - (col == 0 ? 25 : 0), y);
+                            g.PlotDrawLine(pen, columns[col], y, columns[col + 1] - (col == 0 ? 25 : 0), y);
                 }
                 else
                 {
@@ -135,12 +135,12 @@ namespace QslStudio
                     DrawRecords(g, pen, Templates.PortraitColumns, grid, grid + 40, grid + row);
                 }
                 if (key == "portrait-postal")
-                    g.DrawLine(pen, 56, 1154, 844, 1154);
+                    g.PlotDrawLine(pen, 56, 1154, 844, 1154);
                 else
                 {
                     if (string.IsNullOrWhiteSpace(project.Value("note")))
-                        for (int y = 912; y <= 1128; y += 72) g.DrawLine(pen, 56, y, 844, y);
-                    g.DrawLine(pen, 142, 1290, 609, 1290);
+                        for (int y = 912; y <= 1128; y += 72) g.PlotDrawLine(pen, 56, y, 844, y);
+                    g.PlotDrawLine(pen, 142, 1290, 609, 1290);
                 }
             }
         }

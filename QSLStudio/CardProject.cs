@@ -84,7 +84,7 @@ namespace QslStudio
         internal static Field Find(string key) { return Array.Find(All, f => f.Key == key); }
     }
 
-    internal sealed class Art
+    internal sealed class Art : IDisposable
     {
         internal readonly byte[] Bytes;
         internal readonly Bitmap Bitmap;
@@ -139,8 +139,22 @@ namespace QslStudio
                 Bitmap = new Bitmap(img);
             }
         }
-        internal void Dispose()
+        internal int References { get; private set; }
+        internal bool Released { get; private set; }
+        internal void Retain()
         {
+            if (Released) throw new ObjectDisposedException("Art");
+            References++;
+        }
+        internal void Release()
+        {
+            if (References <= 0) throw new InvalidOperationException("Art owner mismatch");
+            if (--References == 0) Dispose();
+        }
+        public void Dispose()
+        {
+            if (Released || References != 0) return;
+            Released = true;
             if (preview != null) preview.Dispose();
             Bitmap.Dispose();
         }
@@ -340,6 +354,48 @@ namespace QslStudio
 
     internal static partial class Templates
     {
+        internal sealed class TemplateFields
+        {
+            internal readonly string[] Rows;
+            internal readonly string Other, Frequency;
+            internal readonly bool AllowBand;
+            internal TemplateFields(string rows, string other=null, string frequency="MHz / 频段", bool allowBand=true)
+            {
+                Rows=rows.Split(' '); Other=other; Frequency=frequency; AllowBand=allowBand;
+            }
+        }
+        private static readonly string[] StationFields = "own location operator grid cq|itu rig antenna power address email signature activity reference".Split(' ');
+        private static readonly TemplateFields Standard = new TemplateFields("other date|utc mhz|mode rst confirm via reply note");
+        private static readonly Dictionary<string,TemplateFields> Layouts = new Dictionary<string,TemplateFields> {
+            { "bureau", new TemplateFields("other date|utc mhz|mode rst date2|utc2 mhz2|mode2 rst2 date3|utc3 mhz3|mode3 rst3 confirm via reply note") },
+            { "postal", new TemplateFields("other date|utc mhz|mode rst reply recipient") },
+            { "portrait-postal", new TemplateFields("other date|utc mhz|mode rst reply postcode recipient") },
+            { "postal-cn", new TemplateFields("other date|utc mhz|mode rst reply postcode recipient") },
+            { "blank", new TemplateFields("other date|utc mhz|mode rst confirm via reply note recipient") },
+            { "portrait-blank", new TemplateFields("other date|utc mhz|mode rst confirm via reply note recipient") },
+            { "label", new TemplateFields("other date|utc mhz|mode rst via note") },
+            { "satellite", new TemplateFields("other otherGrid sat date|utc mhz mhzRx mode|rst via note", null, "上行 MHz / 频段") },
+            { "swl", new TemplateFields("other worked date|utc mhz|mode rst note", "收听者呼号") },
+            { "eyeball", new TemplateFields("other date|utc venue") },
+            { "callsign", new TemplateFields("other confirm date|utc mhz mode|rst via worked venue reply note") },
+            { "handwritten", new TemplateFields("other date|utc mhz mode|rst via note") },
+            { "contest", new TemplateFields("other date|utc mhz mode|rst stx|srx via note") },
+            { "open-note", new TemplateFields("other date|utc mhz mode|rst reply note") },
+            { "portrait-photo", new TemplateFields("other date|utc mhz|mode rst reply via note") },
+            { "portrait-log", new TemplateFields("other date|utc mhz|mode rst reply via note") },
+        };
+        private static TemplateFields LayoutFor(string key)
+        {
+            TemplateFields layout;
+            return Layouts.TryGetValue(key,out layout) ? layout : Standard;
+        }
+        internal static string OtherCaption(string key, string normal) { return LayoutFor(key).Other ?? normal; }
+        internal static string FrequencyCaption(string key) { return LayoutFor(key).Frequency; }
+        internal static string FrequencyFor(string key, string frequency, string band)
+        { return LayoutFor(key).AllowBand && string.IsNullOrEmpty(frequency) ? band : frequency; }
+        internal static string[] FieldsFor(string key, int group)
+        { return group == 0 ? StationFields : LayoutFor(key).Rows; }
+
         private const int PracticalStart = 5, PortraitStart = 15;
         internal const int BuiltInCount = 18;
         internal const string ExampleNotice = "旧版样卡，通联资料仅供演示。";
@@ -906,7 +962,7 @@ namespace QslStudio
             using (var font = GetFont("Microsoft YaHei", 23 * scale, FontStyle.Regular))
             using (var ink = new SolidBrush(Color.FromArgb(117, 59, 35)))
             using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                g.DrawString(Templates.ExampleNotice, font, ink, box, format);
+                g.PlotDrawString(Templates.ExampleNotice, font, ink, box, format);
         }
 
         private static void Decoration(Graphics g, Project project, string template, int side)
@@ -941,11 +997,11 @@ namespace QslStudio
                 Fill(g, wash, 70, 418, 1260, 178);
                 using (var line = new Pen(edge, 2))
                 {
-                    g.DrawLine(line, 70, 288, 1330, 288);
-                    g.DrawRectangle(line, 70, 418, 1260, 178);
-                    g.DrawLine(line, 70, 487, 1330, 487);
-                    foreach (int x in new[] { 370, 583, 847, 1099 }) g.DrawLine(line, x, 418, x, 596);
-                    g.DrawLine(line, 70, 754, 1330, 754);
+                    g.PlotDrawLine(line, 70, 288, 1330, 288);
+                    g.PlotDrawRectangle(line, 70, 418, 1260, 178);
+                    g.PlotDrawLine(line, 70, 487, 1330, 487);
+                    foreach (int x in new[] { 370, 583, 847, 1099 }) g.PlotDrawLine(line, x, 418, x, 596);
+                    g.PlotDrawLine(line, 70, 754, 1330, 754);
                 }
                 return;
             }
@@ -953,12 +1009,12 @@ namespace QslStudio
             {
                 using (var line = new Pen(Color.FromArgb(158, 93, 66), 3))
                 {
-                    g.DrawRectangle(line, 51, 51, 1298, 798);
+                    g.PlotDrawRectangle(line, 51, 51, 1298, 798);
                     line.Width = 1;
-                    g.DrawRectangle(line, 62, 62, 1276, 776);
-                    g.DrawLine(line, 107, 561, 1291, 561);
-                    g.DrawEllipse(line, 1120, 80, 181, 181);
-                    g.DrawEllipse(line, 1128, 88, 165, 165);
+                    g.PlotDrawRectangle(line, 62, 62, 1276, 776);
+                    g.PlotDrawLine(line, 107, 561, 1291, 561);
+                    g.PlotDrawEllipse(line, 1120, 80, 181, 181);
+                    g.PlotDrawEllipse(line, 1128, 88, 165, 165);
                 }
             }
             else if (i == 2 || i == 0)
@@ -975,10 +1031,10 @@ namespace QslStudio
                             float y = 588 + a * 24 + (float)(Math.Sin(x / 129.0 - a * .23) * envelope * 153);
                             points[j] = new PointF(x, y);
                         }
-                        g.DrawLines(line, points);
+                        g.PlotDrawLines(line, points);
                     }
-                    g.DrawLine(line, 86, 711, 1312, 711);
-                    for (int j = 0; j <= 24; j++) g.DrawLine(line, 86 + 51 * j, 712, 86 + 51 * j, j % 4 == 0 ? 736 : 722);
+                    g.PlotDrawLine(line, 86, 711, 1312, 711);
+                    for (int j = 0; j <= 24; j++) g.PlotDrawLine(line, 86 + 51 * j, 712, 86 + 51 * j, j % 4 == 0 ? 736 : 722);
                 }
             }
         }
@@ -991,32 +1047,32 @@ namespace QslStudio
                 {
                     if (multiple)
                     {
-                        g.DrawRectangle(pen, 50, 50, 1300, 800);
-                        g.DrawLine(pen, 68, 200, 1326, 200);
-                        g.DrawLine(pen, 68, 737, 1326, 737);
+                        g.PlotDrawRectangle(pen, 50, 50, 1300, 800);
+                        g.PlotDrawLine(pen, 68, 200, 1326, 200);
+                        g.PlotDrawLine(pen, 68, 737, 1326, 737);
                     }
                     return;
                 }
-                g.DrawLine(pen, 60, 235, 1340, 235);
+                g.PlotDrawLine(pen, 60, 235, 1340, 235);
                 var columns = multiple ? Templates.RoutingColumns : Templates.BureauColumns;
                 int end = columns[columns.Length - 1];
-                g.DrawRectangle(pen, 60, 366, end - 60, 265);
-                g.DrawLine(pen, 60, 426, end, 426);
+                g.PlotDrawRectangle(pen, 60, 366, end - 60, 265);
+                g.PlotDrawLine(pen, 60, 426, end, 426);
                 GridLines(g, pen, columns, 366, 631);
                 if (multiple)
                 {
-                    g.DrawRectangle(pen, 952, 257, 388, 374);
-                    g.DrawLine(pen, 952, 438, 1340, 438);
-                    g.DrawLine(pen, 60, 494, end, 494);
-                    g.DrawLine(pen, 60, 563, end, 563);
+                    g.PlotDrawRectangle(pen, 952, 257, 388, 374);
+                    g.PlotDrawLine(pen, 952, 438, 1340, 438);
+                    g.PlotDrawLine(pen, 60, 494, end, 494);
+                    g.PlotDrawLine(pen, 60, 563, end, 563);
                 }
                 else
                 {
-                    g.DrawLine(pen, 299, 299, 818, 299);
-                    g.DrawLine(pen, 1040, 299, 1340, 299);
+                    g.PlotDrawLine(pen, 299, 299, 818, 299);
+                    g.PlotDrawLine(pen, 1040, 299, 1340, 299);
                 }
-                g.DrawLine(pen, 1046, 730, 1340, 730);
-                g.DrawLine(pen, 195, 837, 824, 837);
+                g.PlotDrawLine(pen, 1046, 730, 1340, 730);
+                g.PlotDrawLine(pen, 195, 837, 824, 837);
             }
         }
 
@@ -1028,17 +1084,17 @@ namespace QslStudio
                 {
                     using (var border = new Pen(Color.FromArgb(23, 23, 23), 2.4f))
                     {
-                        g.DrawRectangle(border, 48, 48, 1304, 804);
-                        g.DrawLine(border, 80, 263, 1320, 263);
-                        g.DrawLine(border, 80, 564, 1320, 564);
+                        g.PlotDrawRectangle(border, 48, 48, 1304, 804);
+                        g.PlotDrawLine(border, 80, 263, 1320, 263);
+                        g.PlotDrawLine(border, 80, 564, 1320, 564);
                     }
                 }
                 else if (kind == 2)
                 {
                     using (var border = new Pen(Color.FromArgb(153, 177, 201), 2f))
                     {
-                        g.DrawLine(border, 59, 259, 551, 259);
-                        g.DrawLine(border, 59, 589, 551, 589);
+                        g.PlotDrawLine(border, 59, 259, 551, 259);
+                        g.PlotDrawLine(border, 59, 589, 551, 589);
                     }
                 }
                 return;
@@ -1049,39 +1105,39 @@ namespace QslStudio
             {
                 if (kind == 1)
                 {
-                    g.DrawLine(pen, 420, 54, 420, 842);
-                    g.DrawRectangle(pen, 449, 62, 895, 157);
-                    g.DrawRectangle(pen, 449, 296, 895, 177);
-                    g.DrawLine(pen, 449, 351, 1344, 351);
+                    g.PlotDrawLine(pen, 420, 54, 420, 842);
+                    g.PlotDrawRectangle(pen, 449, 62, 895, 157);
+                    g.PlotDrawRectangle(pen, 449, 296, 895, 177);
+                    g.PlotDrawLine(pen, 449, 351, 1344, 351);
                     GridLines(g, pen, Templates.ColumnEdges(1), 296, 473);
-                    g.DrawRectangle(pen, 449, 480, 895, 149);
-                    g.DrawLine(pen, 449, 530, 1344, 530);
+                    g.PlotDrawRectangle(pen, 449, 480, 895, 149);
+                    g.PlotDrawLine(pen, 449, 530, 1344, 530);
                     GridLines(g, pen, Templates.EquipmentEdges(1), 480, 629);
-                    g.DrawLine(pen, 56, 633, 391, 633);
-                    g.DrawLine(pen, 503, 752, 1344, 752);
-                    g.DrawLine(pen, 657, 818, 1344, 818);
+                    g.PlotDrawLine(pen, 56, 633, 391, 633);
+                    g.PlotDrawLine(pen, 503, 752, 1344, 752);
+                    g.PlotDrawLine(pen, 657, 818, 1344, 818);
                     return;
                 }
 
                 int y = kind == 2 ? 347 : 340;
                 int footer = y + 271;
-                g.DrawRectangle(pen, 838, 124, 506, 137);
-                if (kind == 2) g.DrawLine(pen, 56, 108, 1344, 108);
-                g.DrawRectangle(pen, 56, y, 1288, 142);
-                g.DrawLine(pen, 56, y + 44, 1344, y + 44);
+                g.PlotDrawRectangle(pen, 838, 124, 506, 137);
+                if (kind == 2) g.PlotDrawLine(pen, 56, 108, 1344, 108);
+                g.PlotDrawRectangle(pen, 56, y, 1288, 142);
+                g.PlotDrawLine(pen, 56, y + 44, 1344, y + 44);
                 GridLines(g, pen, Templates.ColumnEdges(kind), y, y + 142);
-                g.DrawRectangle(pen, 56, y + 142, 1288, 112);
-                g.DrawLine(pen, 56, y + 188, 1344, y + 188);
+                g.PlotDrawRectangle(pen, 56, y + 142, 1288, 112);
+                g.PlotDrawLine(pen, 56, y + 188, 1344, y + 188);
                 GridLines(g, pen, Templates.EquipmentEdges(kind), y + 142, y + 254);
-                g.DrawLine(pen, 1068, footer + 35, 1344, footer + 35);
-                g.DrawLine(pen, 56, footer + 87, 1344, footer + 87);
-                g.DrawLine(pen, 282, footer + 201, 1344, footer + 201);
+                g.PlotDrawLine(pen, 1068, footer + 35, 1344, footer + 35);
+                g.PlotDrawLine(pen, 56, footer + 87, 1344, footer + 87);
+                g.PlotDrawLine(pen, 282, footer + 201, 1344, footer + 201);
             }
         }
 
         private static void GridLines(Graphics g, Pen pen, int[] edges, int top, int bottom)
         {
-            for (int i = 1; i < edges.Length - 1; i++) g.DrawLine(pen, edges[i], top, edges[i], bottom);
+            for (int i = 1; i < edges.Length - 1; i++) g.PlotDrawLine(pen, edges[i], top, edges[i], bottom);
         }
 
         private static bool MatchesCheckbox(Layer layer, string value)
@@ -1097,11 +1153,11 @@ namespace QslStudio
             var box = layer.Bounds;
             using (var pen = new Pen(layer.Color, 2f))
             {
-                if (guides) g.DrawRectangle(pen, box.X, box.Y, box.Width, box.Height);
+                if (guides) g.PlotDrawRectangle(pen, box.X, box.Y, box.Width, box.Height);
                 if (MatchesCheckbox(layer, value))
                 {
                     pen.Width = 3f;
-                    g.DrawLines(pen, new[] {
+                    g.PlotDrawLines(pen, new[] {
                         new PointF(box.X + box.Width * .18f, box.Y + box.Height * .48f),
                         new PointF(box.X + box.Width * .43f, box.Y + box.Height * .76f),
                         new PointF(box.X + box.Width * .84f, box.Y + box.Height * .23f)
@@ -1159,7 +1215,7 @@ namespace QslStudio
                 }
                 var clip = g.Save();
                 g.SetClip(box, CombineMode.Intersect);
-                using (var f = GetFont(l.Font, px, l.Style)) g.DrawString(value, f, b, box, fmt);
+                using (var f = GetFont(l.Font, px, l.Style)) g.PlotDrawString(value, f, b, box, fmt);
                 g.Restore(clip);
             }
         }
@@ -1167,7 +1223,12 @@ namespace QslStudio
         private static void DrawPicture(Graphics g, Layer l, string template, bool preview)
         {
             if (l.Image == null) return;
-            lock (l.Image) DrawPictureCore(g, l, template, preview);
+            lock (l.Image)
+            {
+                var pdf = VectorPdf.For(g);
+                if (pdf != null) pdf.Picture(l, delegate(Graphics target, Layer image) { DrawPictureCore(target, image, template, false); });
+                else DrawPictureCore(g, l, template, preview);
+            }
         }
         private static void DrawPictureCore(Graphics g, Layer l, string template, bool preview)
         {
@@ -1187,7 +1248,7 @@ namespace QslStudio
                             ? new[] { Color.FromArgb(154, 12, 27, 39), Color.Transparent, Color.Transparent, Color.FromArgb(183, 12, 27, 39) }
                             : new[] { Color.FromArgb(157, 6, 24, 21), Color.FromArgb(13, 6, 24, 21), Color.FromArgb(0, 6, 24, 21), Color.FromArgb(218, 6, 24, 21) }
                     };
-                    g.FillRectangle(tint, b);
+                    g.PlotFillRectangle(tint, b);
                 }
             }
         }
@@ -1202,25 +1263,25 @@ namespace QslStudio
             {
                 if (type == "tower")
                 {
-                    g.DrawLines(pen, new[] { new PointF(20, 87), new PointF(50, 22), new PointF(80, 87) });
-                    g.DrawLine(pen, 31, 66, 68, 66); g.DrawLine(pen, 38, 48, 61, 48); g.DrawLine(pen, 50, 12, 50, 27);
-                    g.DrawArc(pen, 17, 4, 66, 52, 219, 25); g.DrawArc(pen, 17, 4, 66, 52, 296, 25);
+                    g.PlotDrawLines(pen, new[] { new PointF(20, 87), new PointF(50, 22), new PointF(80, 87) });
+                    g.PlotDrawLine(pen, 31, 66, 68, 66); g.PlotDrawLine(pen, 38, 48, 61, 48); g.PlotDrawLine(pen, 50, 12, 50, 27);
+                    g.PlotDrawArc(pen, 17, 4, 66, 52, 219, 25); g.PlotDrawArc(pen, 17, 4, 66, 52, 296, 25);
                 }
                 else if (type == "compass")
                 {
-                    g.DrawEllipse(pen, 10, 10, 80, 80);
-                    g.DrawPolygon(pen, new[] { new PointF(72, 26), new PointF(59, 60), new PointF(27, 74), new PointF(40, 40) });
+                    g.PlotDrawEllipse(pen, 10, 10, 80, 80);
+                    g.PlotDrawPolygon(pen, new[] { new PointF(72, 26), new PointF(59, 60), new PointF(27, 74), new PointF(40, 40) });
                 }
                 else if (type == "check")
                 {
-                    g.DrawEllipse(pen, 10, 10, 80, 80); g.DrawLines(pen, new[] { new PointF(29, 50), new PointF(43, 64), new PointF(70, 37) });
+                    g.PlotDrawEllipse(pen, 10, 10, 80, 80); g.PlotDrawLines(pen, new[] { new PointF(29, 50), new PointF(43, 64), new PointF(70, 37) });
                 }
                 else if (type == "wave")
                 {
                     var points = new PointF[42];
                     for (int i = 0; i < points.Length; i++)
                         points[i] = new PointF(6 + i * 88f / 41, 50 + (float)(Math.Sin(i * .44) * Math.Sin(i * Math.PI / 41) * 32));
-                    g.DrawLines(pen, points);
+                    g.PlotDrawLines(pen, points);
                 }
                 else if (type == "pin")
                 {
@@ -1229,32 +1290,56 @@ namespace QslStudio
                         p.AddBezier(50, 91, 37, 75, 19, 55, 19, 39);
                         p.AddBezier(19, 39, 19, -1, 81, -1, 81, 39);
                         p.AddBezier(81, 39, 81, 55, 63, 75, 50, 91);
-                        p.CloseFigure(); g.DrawPath(pen, p);
+                        p.CloseFigure(); g.PlotDrawPath(pen, p);
                     }
-                    g.DrawEllipse(pen, 38, 27, 24, 24);
+                    g.PlotDrawEllipse(pen, 38, 27, 24, 24);
                 }
                 else if (type == "mountain")
                 {
-                    g.DrawLines(pen, new[] { new PointF(7, 79), new PointF(38, 26), new PointF(56, 58), new PointF(69, 39), new PointF(94, 79), new PointF(7, 79) });
+                    g.PlotDrawLines(pen, new[] { new PointF(7, 79), new PointF(38, 26), new PointF(56, 58), new PointF(69, 39), new PointF(94, 79), new PointF(7, 79) });
                 }
                 else if (type == "globe")
                 {
-                    g.DrawEllipse(pen, 10, 10, 80, 80); g.DrawEllipse(pen, 32, 10, 36, 80);
-                    g.DrawLine(pen, 12, 50, 88, 50); g.DrawArc(pen, 13, 20, 74, 60, 18, 145); g.DrawArc(pen, 13, 20, 74, 60, 198, 145);
+                    g.PlotDrawEllipse(pen, 10, 10, 80, 80); g.PlotDrawEllipse(pen, 32, 10, 36, 80);
+                    g.PlotDrawLine(pen, 12, 50, 88, 50); g.PlotDrawArc(pen, 13, 20, 74, 60, 18, 145); g.PlotDrawArc(pen, 13, 20, 74, 60, 198, 145);
                 }
                 else
                 {
-                    g.DrawArc(pen, 9, 11, 82, 82, 218, 104);
-                    g.DrawArc(pen, 21, 23, 58, 58, 220, 100);
-                    g.DrawArc(pen, 34, 36, 32, 32, 223, 94);
-                    using (var b = new SolidBrush(c)) g.FillEllipse(b, 46, 48, 8, 8);
-                    g.DrawLine(pen, 50, 58, 50, 82);
-                    g.DrawLine(pen, 34, 82, 66, 82);
+                    g.PlotDrawArc(pen, 9, 11, 82, 82, 218, 104);
+                    g.PlotDrawArc(pen, 21, 23, 58, 58, 220, 100);
+                    g.PlotDrawArc(pen, 34, 36, 32, 32, 223, 94);
+                    using (var b = new SolidBrush(c)) g.PlotFillEllipse(b, 46, 48, 8, 8);
+                    g.PlotDrawLine(pen, 50, 58, 50, 82);
+                    g.PlotDrawLine(pen, 34, 82, 66, 82);
                 }
             }
             g.Restore(saved);
         }
         internal static void Fill(Graphics g, Color c, float x, float y, float w, float h)
-        { using (var b = new SolidBrush(c)) g.FillRectangle(b, x, y, w, h); }
+        { using (var b = new SolidBrush(c)) g.PlotFillRectangle(b, x, y, w, h); }
+    }
+
+    // Each live document or history snapshot owns one lease per distinct bitmap.
+    internal sealed class ArtOwners : IDisposable
+    {
+        private List<Art> held = new List<Art>();
+        private static void Add(List<Art> next, Project p)
+        {
+            if (p == null) return;
+            var seen = new HashSet<Art>();
+            foreach (Layer l in p.Layers)
+                if (l.Image != null && seen.Add(l.Image)) next.Add(l.Image);
+        }
+        internal void Sync(Project card, List<Project> undo = null, List<Project> redo = null, Project extra = null)
+        {
+            var next = new List<Art>();
+            Add(next, card); Add(next, extra);
+            if (undo != null) foreach (Project p in undo) Add(next, p);
+            if (redo != null) foreach (Project p in redo) Add(next, p);
+            foreach (Art image in next) image.Retain();
+            Dispose();
+            held = next;
+        }
+        public void Dispose() { foreach (Art image in held) image.Release(); held.Clear(); }
     }
 }

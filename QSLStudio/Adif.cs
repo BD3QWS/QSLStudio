@@ -8,7 +8,7 @@ namespace QslStudio
 {
     internal sealed class Qso
     {
-        internal string Station, Other, Date, Utc, Frequency, Band, Mode, Rst, Downlink, Satellite, OtherGrid, Via, Note, Sent, Received;
+        internal string Station, Other, Date, Utc, Frequency, Band, Mode, Rst, Downlink, Satellite, OtherGrid, Via, Note, Sent, Received, QslSent, QslReceived;
         internal bool Swl;
 
         internal void CheckStation(string own)
@@ -41,7 +41,7 @@ namespace QslStudio
             project.Values["other"] = Other;
             project.Values["date"] = Date;
             project.Values["utc"] = Utc;
-            project.Values["mhz"] = Frequency.Length == 0 && (Templates.IsPortrait(back) || back == "callsign" || back == "handwritten" || back == "contest") ? Band : Frequency;
+            project.Values["mhz"] = Templates.FrequencyFor(back, Frequency, Band);
             project.Values["mode"] = Mode;
             project.Values["rst"] = Rst;
             project.Values["confirm"] = Swl ? "SWL" : "QSO";
@@ -62,7 +62,7 @@ namespace QslStudio
 
         private static readonly HashSet<string> Columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             "STATION_CALLSIGN", "CALL", "QSO_DATE", "TIME_ON", "FREQ", "BAND", "FREQ_RX", "MODE", "SUBMODE", "RST_SENT",
-            "SAT_NAME", "GRIDSQUARE", "QSL_VIA", "QSLMSG", "QSLMSG_INTL", "STX_STRING", "STX", "SRX_STRING", "SRX", "SWL"
+            "SAT_NAME", "GRIDSQUARE", "QSL_VIA", "QSLMSG", "QSLMSG_INTL", "STX_STRING", "STX", "SRX_STRING", "SRX", "SWL", "QSL_SENT", "QSL_RCVD"
         };
 
         internal static AdifLog Read(string path)
@@ -70,53 +70,61 @@ namespace QslStudio
             if (new FileInfo(path).Length > 32L * 1024 * 1024)
                 throw new InvalidDataException("此日志超过 32 MB。请在日志软件里按日期分段导出 ADIF 文件。");
             var log = new AdifLog();
-            using (var reader = new StreamReader(path, Encoding.UTF8, true)) log.Read(reader);
+            byte[] bytes = File.ReadAllBytes(path);
+            Encoding enc = new UTF8Encoding(false, true);
+            string text;
+            try { text = enc.GetString(bytes); }
+            catch (DecoderFallbackException)
+            {
+                try
+                {
+                    enc = Encoding.GetEncoding(54936, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+                    text = enc.GetString(bytes);
+                }
+                catch (ArgumentException) { enc = Encoding.Default; text = enc.GetString(bytes); }
+            }
+            int start = text.IndexOf("<EOH>", StringComparison.OrdinalIgnoreCase);
+            start = start < 0 ? 0 : start + 5;
+            while (start < text.Length)
+            {
+                int end = text.IndexOf("<EOR>", start, StringComparison.OrdinalIgnoreCase);
+                if (end < 0) { if (text.IndexOf('<', start) >= 0) log.Skipped++; break; }
+                if (!log.Record(text.Substring(start, end - start), enc)) log.Skipped++;
+                start = end + 5;
+            }
             if (log.Records.Count == 0) throw new InvalidDataException("日志中没有找到包含对方呼号的 ADIF 记录。");
             return log;
         }
 
-        private void Read(TextReader reader)
+        private bool Record(string line, Encoding encoding)
         {
             var columns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var tag = new StringBuilder();
-            char[] buffer = new char[4096];
-            int ch;
-            while ((ch = reader.Read()) != -1)
+            int pos = 0;
+            while ((pos = line.IndexOf('<', pos)) >= 0)
             {
-                if (ch != '<') continue;
-                tag.Length = 0;
-                while ((ch = reader.Read()) != -1 && ch != '>' && ch != '<')
-                    if (tag.Length < 256) tag.Append((char)ch);
-                if (ch == '<') throw Broken(Records.Count + Skipped);
-                if (ch == -1) throw Broken(Records.Count + Skipped);
-                var part = tag.ToString().Trim().Split(':');
-                if (part.Length == 1 && part[0].Equals("EOH", StringComparison.OrdinalIgnoreCase)) { columns.Clear(); continue; }
-                if (part.Length == 1 && part[0].Equals("EOR", StringComparison.OrdinalIgnoreCase))
-                {
-                    AddRecord(columns);
-                    columns.Clear();
-                    continue;
-                }
-                if (part.Length < 2) continue;
+                int close = line.IndexOf('>', pos);
+                if (close < 0 || close - pos > 256) return false;
+                string[] tag = line.Substring(pos + 1, close - pos - 1).Split(':');
+                pos = close + 1;
                 int length;
-                if (!int.TryParse(part[1].Trim(), NumberStyles.None, Files.Inv, out length)) throw Broken(Records.Count + Skipped);
-                string key = part[0].Trim();
-                int first = Math.Min(length, buffer.Length);
-                if (reader.ReadBlock(buffer, 0, first) != first) throw Broken(Records.Count + Skipped);
-                if (Columns.Contains(key)) columns[key] = new string(buffer, 0, first).Trim();
-                for (int left = length - first; left > 0; )
+                if (tag.Length < 2 || !int.TryParse(tag[1].Trim(), NumberStyles.None, Files.Inv, out length)) return false;
+                int next = line.IndexOf('<', pos);
+                if (next < 0) next = line.Length;
+                int count = next - pos;
+                if (length > count)
                 {
-                    int count = Math.Min(left, buffer.Length);
-                    if (reader.ReadBlock(buffer, 0, count) != count) throw Broken(Records.Count + Skipped);
-                    left -= count;
+                    int last = next;
+                    while (last > pos && char.IsWhiteSpace(line[last - 1])) last--;
+                    int bytes = encoding.GetByteCount(line.Substring(pos, last - pos));
+                    if (length < bytes || length - bytes > next - last) return false;
+                    length = last - pos;
                 }
+                string key = tag[0].Trim();
+                if (Columns.Contains(key)) columns[key] = line.Substring(pos, Math.Min(length, 4096)).Trim();
+                pos += length;
             }
-            if (columns.Count > 0) throw new InvalidDataException("日志末尾缺少 <EOR>。请从日志软件重新导出。");
-        }
-
-        private static InvalidDataException Broken(int before)
-        {
-            return new InvalidDataException("已读取 " + before + " 条记录。随后碰到不完整的 ADIF 字段，请从日志软件重新导出。");
+            AddRecord(columns);
+            return true;
         }
 
         private static string Value(Dictionary<string, string> fields, string key, int max = 120)
@@ -149,6 +157,7 @@ namespace QslStudio
                 Downlink = Value(data, "FREQ_RX", 32), Satellite = Value(data, "SAT_NAME", 64),
                 OtherGrid = Value(data, "GRIDSQUARE", 16), Via = Value(data, "QSL_VIA"),
                 Note = First(data, "QSLMSG_INTL", "QSLMSG", 420), Sent = First(data, "STX_STRING", "STX"),
+                QslSent = Value(data, "QSL_SENT").ToUpperInvariant(), QslReceived = Value(data, "QSL_RCVD").ToUpperInvariant(),
                 Received = First(data, "SRX_STRING", "SRX"), Swl = Value(data, "SWL").Equals("Y", StringComparison.OrdinalIgnoreCase)
             });
         }

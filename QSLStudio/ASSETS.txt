@@ -33,7 +33,7 @@ QSL 卡片工坊素材许可与参考资料
 可在软件内下载并插入的协会标志：
 - CRAC 原图（150 × 300 px）：https://www.crac.org.cn/wp-content/themes/crac-themes/images/crac-logo.png
   QSL 上使用徽标的官方答复：https://www.crac.org.cn/?p=999
-- CRAC 蓝色圆章参考卫星百科存档。图片站不可用时，使用 CRAC 官网的徽标和本地绘制的外圈。个人章在外圈留白处加入用户填写的呼号。
+- CRAC 蓝色圆章参考卫星百科存档。使用 CRAC 官网徽标与本地绘制的外圈生成透明 PNG。个人章在外圈留白处加入用户填写的呼号。
   https://sat.huijiwiki.com/wiki/中国无线电协会业余无线电分会
   台友制章参考：https://forum.hamcq.cn/d/5865
 - CRSA 旧菱形出自 BY6DX 台站的历史存档。商业使用按协会章程取得许可。

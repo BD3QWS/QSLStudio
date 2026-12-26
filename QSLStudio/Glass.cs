@@ -1,7 +1,7 @@
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Windows.Forms.VisualStyles;
@@ -13,43 +13,82 @@ namespace QslStudio
         internal const ControlStyles Buffered = ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
             ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw;
 
-        private static readonly Bitmap Light = CreateLight();
-
-        internal static void PaintParent(Control child, PaintEventArgs e)
+        internal static void Shadow(Graphics g, RectangleF bounds, int radius)
         {
-            PaintSurface(e.Graphics, e.ClipRectangle, child.Parent, child.Location, child.BackColor);
+            bounds.Offset(0, Ui.P(3));
+            foreach (int spread in new[] { 7, 4, 2 })
+            {
+                float pad = Ui.P(spread);
+                Ui.Block(g, RectangleF.Inflate(bounds, pad, pad), Color.FromArgb(9 - spread, 36, 52, 78),
+                    Color.Transparent, Ui.P(radius) + pad);
+            }
         }
 
-        private static void PaintSurface(Graphics g, Rectangle clip, Control control, Point offset, Color fallback)
+        // Draw the same sample in island coordinates for nested HWNDs, without repainting ancestors.
+        internal static void Background(Control child, Graphics g)
         {
-            var form = control as GlassForm;
-            if (form != null)
+            Control parent = child.Parent;
+            int x = child.Left, y = child.Top;
+            while (parent is SurfacePanel && !(parent is GlassPanel))
             {
-                form.PaintBackdrop(g, clip, offset);
-                return;
+                x += parent.Left;
+                y += parent.Top;
+                parent = parent.Parent;
             }
-            if (control is SurfacePanel)
-            {
-                // Offset into the ancestors' bitmaps. Never ask a parent HWND to repaint.
-                Point parentOffset = new Point(offset.X + control.Left, offset.Y + control.Top);
-                PaintSurface(g, clip, control.Parent, parentOffset, control.BackColor);
-                var panel = control as GlassPanel;
-                if (panel != null) panel.PaintOverlay(g, clip, offset);
-                return;
-            }
-            using (var brush = new SolidBrush(control == null ? fallback : control.BackColor))
-                g.FillRectangle(brush, clip);
+            var island = parent as GlassPanel;
+            if (island != null) island.PaintGlass(g, x, y);
+            else g.Clear(child.Parent == null ? Ui.ChromeBg : child.Parent.BackColor);
         }
 
-        internal static void DrawSlice(Graphics g, Bitmap image, Rectangle clip, Point offset)
+        internal sealed class BlurBuffer
         {
-            var src = clip;
-            src.Offset(offset);
-            src.Intersect(new Rectangle(Point.Empty, image.Size));
-            if (src.Width <= 0 || src.Height <= 0) return;
-            var dest = src;
-            dest.Offset(-offset.X, -offset.Y);
-            g.DrawImage(image, dest, src, GraphicsUnit.Pixel);
+            private int[] pixels, scratch;
+
+            internal void Apply(Bitmap bitmap)
+            {
+                int w = bitmap.Width, h = bitmap.Height;
+                if (pixels == null || pixels.Length < w * h)
+                {
+                    pixels = new int[w * h];
+                    scratch = new int[w * h];
+                }
+                var bits = bitmap.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    Marshal.Copy(bits.Scan0, pixels, 0, w * h);
+                    for (int pass = 0; pass < 2; pass++)
+                    {
+                        BlurLines(pixels, scratch, w, h, 1, w);
+                        BlurLines(scratch, pixels, h, w, w, 1);
+                    }
+                    Marshal.Copy(pixels, 0, bits.Scan0, w * h);
+                }
+                finally { bitmap.UnlockBits(bits); }
+            }
+        }
+
+        private static void BlurLines(int[] source, int[] destination, int length, int count, int step, int pitch)
+        {
+            const int radius = 3, samples = 2 * radius + 1;
+            for (int row = 0; row < count; row++)
+            {
+                int start = row * pitch;
+                int red = 0, green = 0, blue = 0;
+                for (int x = -radius; x < length + radius; x++)
+                {
+                    int color = source[start + Math.Max(0, Math.Min(length - 1, x)) * step];
+                    red += (color >> 16) & 255;
+                    green += (color >> 8) & 255;
+                    blue += color & 255;
+                    if (x < radius) continue;
+                    destination[start + (x - radius) * step] = unchecked((int)0xff000000) |
+                        (red / samples << 16) | (green / samples << 8) | blue / samples;
+                    color = source[start + Math.Max(0, x - 2 * radius) * step];
+                    red -= (color >> 16) & 255;
+                    green -= (color >> 8) & 255;
+                    blue -= color & 255;
+                }
+            }
         }
 
         internal static void DrawChoiceLabel(Control control, PaintEventArgs e, int start, bool focused)
@@ -67,105 +106,18 @@ namespace QslStudio
             }
         }
 
-        // The reflected light comes from the editor background, so the same
-        // material can be drawn without desktop composition on older Windows.
-        private static Bitmap CreateLight()
-        {
-            var texture = new Bitmap(384, 256, PixelFormat.Format32bppPArgb);
-            using (var g = Graphics.FromImage(texture))
-            using (var baseCoat = new LinearGradientBrush(new Rectangle(0, 0, texture.Width, texture.Height),
-                Color.FromArgb(235, 243, 250), Color.FromArgb(220, 231, 245), 94f))
-            {
-                g.FillRectangle(baseCoat, 0, 0, texture.Width, texture.Height);
-                Wash(g, new RectangleF(-172, -99, 410, 330), Color.FromArgb(161, 161, 206, 242));
-                Wash(g, new RectangleF(18, 11, 277, 240), Color.FromArgb(183, 247, 252, 255));
-                Wash(g, new RectangleF(167, -157, 346, 359), Color.FromArgb(151, 177, 183, 239));
-                Wash(g, new RectangleF(-124, 96, 395, 276), Color.FromArgb(133, 169, 223, 228));
-                Wash(g, new RectangleF(234, 74, 301, 310), Color.FromArgb(146, 181, 201, 241));
-            }
-            return texture;
-        }
-
-        private static void Wash(Graphics g, RectangleF bounds, Color color)
-        {
-            using (var path = new GraphicsPath())
-            {
-                path.AddEllipse(bounds);
-                using (var brush = new PathGradientBrush(path))
-                {
-                    brush.CenterColor = color;
-                    brush.SurroundColors = new[] { Color.FromArgb(0, color) };
-                    brush.Blend = new Blend { Positions = new[] { 0f, .25f, .78f, 1f }, Factors = new[] { 0f, .12f, .85f, 1f } };
-                    g.FillPath(brush, path);
-                }
-            }
-        }
-
-        internal static Bitmap Backdrop(Size size)
-        {
-            var bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
-            using (var g = Graphics.FromImage(bitmap))
-            {
-                g.InterpolationMode = InterpolationMode.Bilinear;
-                using (var attributes = new ImageAttributes())
-                {
-                    attributes.SetWrapMode(WrapMode.TileFlipXY);
-                    g.DrawImage(Light, new Rectangle(Point.Empty, size), 0, 0, Light.Width, Light.Height, GraphicsUnit.Pixel, attributes);
-                }
-            }
-            return bitmap;
-        }
-
-        internal static void Shadow(Graphics g, RectangleF bounds, float radius, int spread, int offset, Color color)
-        {
-            bounds.Offset(0, Ui.P(offset));
-            for (int i = spread; i > 0; i--)
-            {
-                float swell = Ui.P(i);
-                float density = (spread - i + 1f) / spread;
-                int alpha = Math.Max(1, (int)Math.Round(color.A * density * density));
-                Ui.Block(g, RectangleF.Inflate(bounds, swell, swell), Color.FromArgb(alpha, color),
-                    Color.Transparent, radius + swell);
-            }
-        }
-
-        internal static void Lens(Graphics g, RectangleF bounds, float radius, Color top, Color center, Color lowerEdge, Color highlight)
-        {
-            if (bounds.Width <= 2 * Ui.Scale || bounds.Height <= 2 * Ui.Scale) return;
-            using (var shape = Ui.Round(bounds, radius))
-            using (var fill = new LinearGradientBrush(bounds, top, center, 90f))
-            using (var rim = new LinearGradientBrush(bounds, highlight, lowerEdge, 74f))
-            using (var border = new Pen(rim, Math.Max(1f, Ui.Scale)))
-            {
-                fill.InterpolationColors = new ColorBlend
-                {
-                    Colors = new[] { top, center, Color.FromArgb((top.A + center.A) / 2, center) },
-                    Positions = new[] { 0f, .57f, 1f }
-                };
-                g.FillPath(fill, shape);
-                g.DrawPath(border, shape);
-            }
-
-            var inner = RectangleF.Inflate(bounds, -Ui.Scale, -Ui.Scale);
-            using (var shape = Ui.Round(inner, radius - Ui.Scale))
-            using (var shine = new LinearGradientBrush(inner, Color.FromArgb(highlight.A / 2, highlight),
-                Color.FromArgb(0, highlight), 90f))
-            using (var pen = new Pen(shine, Ui.Scale))
-                g.DrawPath(pen, shape);
-        }
     }
 
     internal class GlassForm : Form
     {
-        private const int DwmCaptionColor = 35, DwmTextColor = 36;
-        private Bitmap backdrop;
+        private const int DwmCornerPreference = 33, DwmCaptionColor = 35, DwmTextColor = 36;
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
         protected GlassForm()
         {
-            BackColor = Ui.Desk;
+            BackColor = Ui.ChromeBg;
             SetStyle(Glass.Buffered, true);
         }
 
@@ -174,132 +126,197 @@ namespace QslStudio
             base.OnHandleCreated(e);
             var windows = Environment.OSVersion.Version;
             if (windows.Major < 10 || windows.Build < 22000 || SystemInformation.HighContrast) return;
-            int caption = ColorTranslator.ToWin32(Color.FromArgb(232, 240, 250));
+            int caption = ColorTranslator.ToWin32(Ui.ChromeBg);
             int text = ColorTranslator.ToWin32(Ui.Ink);
-            DwmSetWindowAttribute(Handle, DwmCaptionColor, ref caption, sizeof(int));
-            DwmSetWindowAttribute(Handle, DwmTextColor, ref text, sizeof(int));
-        }
-
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            PaintBackdrop(e.Graphics, e.ClipRectangle, Point.Empty);
-        }
-
-        internal void PaintBackdrop(Graphics g, Rectangle clip, Point offset)
-        {
-            if (ClientSize.Width < 1 || ClientSize.Height < 1) return;
-            if (backdrop == null || backdrop.Size != ClientSize)
+            try
             {
-                if (backdrop != null) { backdrop.Dispose(); backdrop = null; }
-                backdrop = Glass.Backdrop(ClientSize);
+                DwmSetWindowAttribute(Handle, DwmCaptionColor, ref caption, sizeof(int));
+                DwmSetWindowAttribute(Handle, DwmTextColor, ref text, sizeof(int));
+                if (windows.Build >= 22621)
+                {
+                    int round = 2;
+                    DwmSetWindowAttribute(Handle, DwmCornerPreference, ref round, sizeof(int));
+                }
             }
-            Rectangle requested = clip;
-            requested.Offset(offset);
-            if (!ClientRectangle.Contains(requested))
-                using (var brush = new SolidBrush(BackColor)) g.FillRectangle(brush, clip);
-            Glass.DrawSlice(g, backdrop, clip, offset);
-        }
-
-        protected override void OnSizeChanged(EventArgs e)
-        {
-            base.OnSizeChanged(e);
-            Invalidate(true);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && backdrop != null) backdrop.Dispose();
-            base.Dispose(disposing);
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+            catch (ExternalException) { }
         }
     }
 
     internal class SurfacePanel : Panel
     {
-        internal SurfacePanel()
-        {
-            SetStyle(Glass.Buffered, true);
-        }
+        internal SurfacePanel() { SetStyle(Glass.Buffered, true); }
+        protected override void OnPaintBackground(PaintEventArgs e) { Glass.Background(this, e.Graphics); }
+    }
 
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            Glass.PaintParent(this, e);
-        }
+    internal class GlassPanel : SurfacePanel
+    {
+        private Bitmap frost;
+        internal GlassPanel() { BackColor = Color.FromArgb(249, 250, 252); }
 
-        protected override void OnScroll(ScrollEventArgs e)
+        internal void Sample(Bitmap canvas, Rectangle viewport, Glass.BlurBuffer blur, Action<Graphics> render = null)
         {
-            base.OnScroll(e);
+            if (!Visible || Width < 2 || Height < 2) return;
+            bool overlap = (render != null || canvas != null) && viewport.IntersectsWith(Bounds);
+            if (!overlap && frost == null) return;
+            if (!overlap)
+            {
+                frost.Dispose();
+                frost = null;
+            }
+            else
+            {
+                int width = (Width + 3) / 4, height = (Height + 3) / 4;
+                if (frost == null || frost.Width != width || frost.Height != height)
+                {
+                    var next = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
+                    if (frost != null) frost.Dispose();
+                    frost = next;
+                }
+                using (var g = Graphics.FromImage(frost))
+                {
+                    g.Clear(Ui.CanvasDesk);
+                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    if (render != null)
+                    {
+                        g.ScaleTransform(width/(float)Width, height/(float)Height);
+                        g.TranslateTransform(-Left, -Top);
+                        render(g);
+                    }
+                    else g.DrawImage(canvas, new Rectangle(0, 0, width, height),
+                        Left - viewport.Left, Top - viewport.Top, Width, Height, GraphicsUnit.Pixel);
+                }
+                blur.Apply(frost);
+            }
             Invalidate(true);
         }
 
-        protected override void OnMouseWheel(MouseEventArgs e)
+        internal virtual void PaintGlass(Graphics g, int x, int y)
         {
-            base.OnMouseWheel(e);
-            if (AutoScroll) Invalidate(true);
-        }
-    }
-
-    internal sealed class GlassPanel : SurfacePanel
-    {
-        private readonly int radius;
-        private readonly bool track;
-        private Bitmap overlay;
-
-        internal GlassPanel(int radius, bool track = false)
-        {
-            this.radius = radius;
-            this.track = track;
+            using (var desk = new SolidBrush(Ui.CanvasDesk)) g.FillRectangle(desk, -x, -y, Width, Height);
+            if (frost != null)
+            {
+                using (var attributes = new ImageAttributes())
+                {
+                    attributes.SetWrapMode(WrapMode.TileFlipXY);
+                    g.DrawImage(frost, new Rectangle(-x, -y, Width, Height), 0, 0, frost.Width, frost.Height,
+                        GraphicsUnit.Pixel, attributes);
+                }
+            }
+            using (var milk = new SolidBrush(Color.FromArgb(175, Color.White)))
+                g.FillRectangle(milk, -x, -y, Width, Height);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
         {
-            base.OnPaintBackground(e);
-            PaintOverlay(e.Graphics, e.ClipRectangle, Point.Empty);
-        }
-
-        internal void PaintOverlay(Graphics graphics, Rectangle clip, Point offset)
-        {
-            if (Width < 10 || Height < 10) return;
-            if (overlay == null || overlay.Size != Size)
+            Graphics g = e.Graphics;
+            if (Width < 5 || Height < 5) { g.Clear(Ui.ChromeBg); return; }
+            var canvas = Parent as Canvas;
+            if (canvas != null) canvas.PaintUnder(g, Bounds);
+            else Glass.Background(this, g);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int radius = Ui.P(this is SegmentedControl ? 13 : Ui.IslandRadius);
+            var edge = new RectangleF(.5f, .5f, Width - 1, Height - 1);
+            using (var shape = Ui.Round(edge, radius))
             {
-                if (overlay != null) { overlay.Dispose(); overlay = null; }
-                overlay = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
-                using (var g = Graphics.FromImage(overlay))
+                if (this is SegmentedControl)
                 {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    var rect = new RectangleF(Ui.P(3), Ui.P(2), Width - Ui.P(6), Height - Ui.P(8));
-                    float corner = Ui.P(radius);
-                    if (track)
-                    {
-                        Glass.Lens(g, rect, corner, Color.FromArgb(36, 112, 138, 173), Color.FromArgb(24, 144, 166, 192),
-                            Color.FromArgb(172, Color.White), Color.FromArgb(45, 83, 121, 165));
-                    }
-                    else
-                    {
-                        Glass.Shadow(g, rect, corner, 4, 2, Color.FromArgb(10, 42, 71, 116));
-                        Glass.Lens(g, rect, corner, Color.FromArgb(201, Color.White), Color.FromArgb(112, 250, 253, 255),
-                            Color.FromArgb(114, 131, 155, 188), Color.White);
-                    }
+                    using (var track = new SolidBrush(Ui.SubtleBg)) g.FillPath(track, shape);
+                    ((SegmentedControl)this).DrawSlider(g, 0, 0);
+                }
+                else
+                {
+                    if (frost != null)
+                        using (var texture = new TextureBrush(frost, WrapMode.TileFlipXY))
+                        {
+                            texture.ScaleTransform((float)Width / frost.Width, (float)Height / frost.Height);
+                            g.FillPath(texture, shape);
+                        }
+                    else using (var desk = new SolidBrush(Ui.CanvasDesk)) g.FillPath(desk, shape);
+                    using (var milk = new SolidBrush(Color.FromArgb(175, Color.White))) g.FillPath(milk, shape);
                 }
             }
-            Glass.DrawSlice(graphics, overlay, clip, offset);
+            Ui.Block(g, edge, Color.Transparent, Color.FromArgb(22, 15, 23, 42), radius);
+            using (var path = Ui.Round(RectangleF.Inflate(edge, -1, -1), radius - 1))
+            using (var light = new LinearGradientBrush(edge, Color.FromArgb(230, Color.White), Color.FromArgb(60, Color.White), 45f))
+            using (var pen = new Pen(light, 1)) g.DrawPath(pen, path);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && overlay != null) overlay.Dispose();
+            if (disposing && frost != null) { frost.Dispose(); frost = null; }
+            base.Dispose(disposing);
+        }
+    }
+
+    internal sealed class SegmentedControl : GlassPanel
+    {
+        private readonly Timer slide = new Timer { Interval = 16 };
+        private ButtonX target;
+        private RectangleF origin;
+        private int start;
+
+        internal SegmentedControl()
+        {
+            slide.Tick += delegate
+            {
+                if (Elapsed >= 1) slide.Stop();
+                Invalidate(true);
+            };
+        }
+        private float Elapsed { get { return Math.Min(1f, unchecked(Environment.TickCount - start) / 160f); } }
+
+        private RectangleF Slider()
+        {
+            RectangleF end = target.Bounds;
+            if (!slide.Enabled) return end;
+            float t = 1 - Elapsed;
+            t *= t * t;
+            return new RectangleF(end.X + (origin.X - end.X) * t, end.Y,
+                end.Width + (origin.Width - end.Width) * t, end.Height);
+        }
+
+        internal void Choose(ButtonX button)
+        {
+            if (target == button) return;
+            if (target != null && Visible && IsHandleCreated)
+            {
+                origin = Slider();
+                start = Environment.TickCount;
+                slide.Start();
+            }
+            target = button;
+            Invalidate(true);
+        }
+
+        internal override void PaintGlass(Graphics g, int x, int y)
+        {
+            using (var track = new SolidBrush(Ui.SubtleBg)) g.FillRectangle(track, -x, -y, Width, Height);
+            DrawSlider(g, x, y);
+        }
+
+        internal void DrawSlider(Graphics g, int x, int y)
+        {
+            if (target == null) return;
+            var rect = Slider();
+            rect.Offset(-x, -y);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Ui.Block(g, RectangleF.Inflate(rect, -1, -1), Color.FromArgb(245, Color.White), Ui.Border, Ui.P(Ui.ControlRadius));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) slide.Dispose();
             base.Dispose(disposing);
         }
     }
 
     internal sealed class SurfaceLabel : Label
     {
-        protected override void OnPaintBackground(PaintEventArgs e) { Glass.PaintParent(this, e); }
+        protected override void OnPaintBackground(PaintEventArgs e) { Glass.Background(this, e.Graphics); }
     }
-
-    internal sealed class SurfaceLink : LinkLabel
-    {
-        protected override void OnPaintBackground(PaintEventArgs e) { Glass.PaintParent(this, e); }
-    }
+    internal sealed class SurfaceLink : LinkLabel { }
 
     internal sealed class SurfaceCheckBox : CheckBox
     {
@@ -307,7 +324,7 @@ namespace QslStudio
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Glass.PaintParent(this, e);
+            Glass.Background(this, e.Graphics);
             CheckBoxState state = CheckState == CheckState.Indeterminate
                 ? (Enabled ? CheckBoxState.MixedNormal : CheckBoxState.MixedDisabled)
                 : Checked ? (Enabled ? CheckBoxState.CheckedNormal : CheckBoxState.CheckedDisabled)
@@ -324,7 +341,7 @@ namespace QslStudio
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Glass.PaintParent(this, e);
+            Glass.Background(this, e.Graphics);
             RadioButtonState state = Checked ? (Enabled ? RadioButtonState.CheckedNormal : RadioButtonState.CheckedDisabled)
                 : (Enabled ? RadioButtonState.UncheckedNormal : RadioButtonState.UncheckedDisabled);
             Size size = RadioButtonRenderer.GetGlyphSize(e.Graphics, state);

@@ -20,7 +20,7 @@ SetCompressor /SOLID lzma
     !define APP_NAME "QSL 卡片工坊"
 !endif
 !ifndef APP_VERSION
-    !define APP_VERSION "1.10.5"
+    !define APP_VERSION "1.12.0"
 !endif
 !ifndef REG_NAME
     !define REG_NAME "QSLStudio"
@@ -304,7 +304,7 @@ Section "QSL 卡片工坊（必选）" Main
         ${AndIf} $PreviousInstallDir != $INSTDIR
             DetailPrint "正在复制已下载的标志。"
             !insertmacro ReuseLogoFile "CRAC.png"
-            !insertmacro ReuseLogoFile "CRAC-Round.jpg"
+            !insertmacro ReuseLogoFile "CRAC-Round.png"
             !insertmacro ReuseLogoFile "CRSA-Archive.gif"
             !insertmacro ReuseLogoFile "ARRL-Gold.jpg"
             !insertmacro ReuseLogoFile "ARRL-Print.jpg"
@@ -461,6 +461,7 @@ Section "un.QSL 卡片工坊（必选）" RemoveApp
     !ifndef SKIP_LOGO_PREP
         Delete "$INSTDIR\Logos\CRAC.png"
         Delete "$INSTDIR\Logos\CRAC-Round.jpg"
+        Delete "$INSTDIR\Logos\CRAC-Round.png"
         Delete "$INSTDIR\Logos\CRSA-Archive.gif"
         Delete "$INSTDIR\Logos\ARRL-Gold.jpg"
         Delete "$INSTDIR\Logos\ARRL-Print.jpg"
