@@ -81,6 +81,7 @@ namespace QslStudio
                     enc = Encoding.GetEncoding(54936, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
                     text = enc.GetString(bytes);
                 }
+                catch (DecoderFallbackException) { enc = Encoding.GetEncoding(1252); text = enc.GetString(bytes); }
                 catch (ArgumentException) { enc = Encoding.Default; text = enc.GetString(bytes); }
             }
             int start = text.IndexOf("<EOH>", StringComparison.OrdinalIgnoreCase);

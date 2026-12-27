@@ -20,7 +20,7 @@ SetCompressor /SOLID lzma
     !define APP_NAME "QSL 卡片工坊"
 !endif
 !ifndef APP_VERSION
-    !define APP_VERSION "1.12.1"
+    !define APP_VERSION "1.12.2"
 !endif
 !ifndef REG_NAME
     !define REG_NAME "QSLStudio"

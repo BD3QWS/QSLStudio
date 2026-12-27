@@ -4,8 +4,8 @@
 
 ## 下载与安装
 
-- [Windows x86 安装包](https://github.com/BD3QWS/QSLStudio/releases/download/v1.12.1/QSLStudio-1.12.1-Setup-x86.exe)
-- [SHA-256 校验文件](https://github.com/BD3QWS/QSLStudio/releases/download/v1.12.1/QSLStudio-1.12.1-Setup-x86.exe.sha256)
+- [Windows x86 安装包](https://github.com/BD3QWS/QSLStudio/releases/download/v1.12.2/QSLStudio-1.12.2-Setup-x86.exe)
+- [SHA-256 校验文件](https://github.com/BD3QWS/QSLStudio/releases/download/v1.12.2/QSLStudio-1.12.2-Setup-x86.exe.sha256)
 - [发行版与更新说明](https://github.com/BD3QWS/QSLStudio/releases)
 
 主要使用环境为 Windows 10 和 Windows 11。安装程序需要管理员确认，目前未签名。Windows XP SP3 与 .NET Framework 4.0 是旧系统构建目标，本版本在 Windows 11 上验证。

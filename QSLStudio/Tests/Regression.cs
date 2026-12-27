@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -15,6 +16,27 @@ namespace QslStudio
             if (!ok) throw new InvalidDataException(name);
             Console.WriteLine("PASS " + name);
         }
+        // This writer emits one direct-length zlib stream per page.
+        private static string PageCommands(string file)
+        {
+            byte[] bytes = File.ReadAllBytes(file);
+            string pdf = Encoding.ASCII.GetString(bytes);
+            var commands = new StringBuilder();
+            foreach (Match page in Regex.Matches(pdf, @"/Contents (\d+) 0 R"))
+            {
+                string id = page.Groups[1].Value;
+                Match stream = Regex.Match(pdf, @"\n" + id + @" 0 obj\n<< /Filter /FlateDecode /Length (\d+) >>\nstream\n");
+                if (!stream.Success) throw new InvalidDataException("Missing compressed page " + id);
+                int length = int.Parse(stream.Groups[1].Value);
+                // Framework 4.0 DeflateStream expects raw DEFLATE without zlib header or Adler-32.
+                using (var input = new MemoryStream(bytes, stream.Index + stream.Length + 2, length - 6))
+                using (var def = new DeflateStream(input, CompressionMode.Decompress))
+                using (var reader = new StreamReader(def, Encoding.ASCII))
+                    commands.AppendLine(reader.ReadToEnd());
+            }
+            return commands.ToString();
+        }
+
         [STAThread]
         public static int Main()
         {
@@ -51,6 +73,9 @@ namespace QslStudio
                         }
                     }
                 }
+                File.WriteAllText(file,"<CALL:5>TEST1<QSLMSG:11>José Müller<EOR>",Encoding.GetEncoding(1252));
+                var western=AdifLog.Read(file);
+                Check(western.Records.Count==1 && western.Records[0].Note=="José Müller","Windows-1252 ADIF accents");
                 var p=Templates.Create(Templates.Keys[0]);
                 p.Values["other"]="TEST1";
                 file=Path.Combine(root,"test.qslcard");
@@ -60,12 +85,20 @@ namespace QslStudio
                 file=Path.Combine(root,"print.pdf");
                 CardOutput.SavePdf(copy,new[]{0,1},file,3,true,true);
                 string pdf=Encoding.ASCII.GetString(File.ReadAllBytes(file));
-                Check(pdf.Contains(" c ") && pdf.Contains(" l ") && pdf.Contains(" re ") && pdf.Contains("0 0 0 1 K") &&
+                string commands=PageCommands(file);
+                Check(commands.Contains(" c ") && commands.Contains(" l ") && commands.Contains(" re ") && commands.Contains("0 0 0 1 K") &&
                     pdf.Contains("/TrimBox [22.677165") && pdf.Contains("/BleedBox [14.173228") &&
-                    pdf.Contains("0.8 w") && !pdf.Contains("/Subtype /Image"),"PDF paths, bleed, marks, black");
+                    commands.Contains("0.8 w") && !pdf.Contains("/Subtype /Image"),"PDF paths, bleed, marks, black");
                 CardOutput.SaveOverprint(copy,1,PointF.Empty,file);
                 pdf=Encoding.ASCII.GetString(File.ReadAllBytes(file));
-                Check(!pdf.Contains("/Mask") && !pdf.Contains("/Image") && pdf.Contains("f* Q"),"overprint outlines");
+                Check(!pdf.Contains("/Mask") && !pdf.Contains("/Image") && PageCommands(file).Contains("f* Q"),"overprint outlines");
+                var colors=Templates.Create("blank");
+                colors.Layers.Add(new Layer { Kind=LayerKind.Text, Text="Blue", Color=Color.FromArgb(0,0,85) });
+                colors.Layers.Add(new Layer { Kind=LayerKind.Text, Text="Black", Color=Color.Black, Y=100 });
+                CardOutput.SavePdf(colors,new[]{0},file,0,false,true);
+                commands=PageCommands(file);
+                Check(commands.Contains("0 0 0.333333 rg ") && Regex.Matches(commands,"0 0 0 1 k ").Count==1,
+                    "pure black preserves dark blue text");
                 var text=new StringWriter();
                 new PcbGerber(text,"Profile,NP").Outline(140,90,0,0);
                 var points=Regex.Matches(text.ToString(),@"X(-?\d+)Y(-?\d+)D0[12]");

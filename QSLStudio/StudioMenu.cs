@@ -57,8 +57,10 @@ namespace QslStudio
         {
             base.OnSizeChanged(e);
             if (!useSurface || Width < 2 || Height < 2) return;
+            var old = Region;
             using (var shape = Ui.Round(new RectangleF(0, 0, Width, Height), Ui.P(8)))
                 Region = new Region(shape);
+            if (old != null) old.Dispose();
         }
 
         protected override void Dispose(bool disposing)

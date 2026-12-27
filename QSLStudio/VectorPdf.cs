@@ -74,7 +74,7 @@ namespace QslStudio
                 paint(target,i);
                 content.Append("Q\n");
                 int id=offsets.Count;
-                Obj(id,"",Encoding.ASCII.GetBytes(content.ToString()));
+                Obj(id,"/Filter /FlateDecode",Zlib(write => write(Encoding.ASCII.GetBytes(content.ToString()))));
                 var states = new StringBuilder();
                 foreach (var state in opacity) states.Append("/A"+state.Key+" "+state.Value+" 0 R ");
                 Obj(id+1,"/Type /Page /Parent 2 0 R /MediaBox "+box(0)+" /TrimBox "+box(pad)+" /BleedBox "+box(pad-bleed)+" /Resources << /ExtGState << "+states+" >> /XObject << "+resources+" >> >> /Contents "+id+" 0 R");
@@ -93,9 +93,10 @@ namespace QslStudio
         internal void Picture(Layer source, Action<Graphics,Layer> draw)
         {
             Layer l=source.Copy();
-            if (l.X<=0 && l.Y<=0 && l.X+l.W>=width && l.Y+l.H>=height) {
-                l.X-=bleed; l.Y-=bleed; l.W+=2*bleed; l.H+=2*bleed;
-            }
+            if (source.X <= 0) { l.X -= bleed; l.W += bleed; }
+            if (source.Y <= 0) { l.Y -= bleed; l.H += bleed; }
+            if (source.X + source.W >= width) l.W += bleed;
+            if (source.Y + source.H >= height) l.H += bleed;
             var b=l.PictureBounds(l.PictureSource);
             float factor=Math.Min(300f/254,4096f/Math.Max(b.Width,b.Height));
             using (var image=new Bitmap(Math.Max(1,(int)Math.Ceiling(b.Width*factor)),Math.Max(1,(int)Math.Ceiling(b.Height*factor)))) {
@@ -126,7 +127,9 @@ namespace QslStudio
                 }
                 content.Append("/A"+color.A+" gs ");
             }
-            if(black && (stroke || clip.HasValue) && Math.Max(color.R,Math.Max(color.G,color.B))<128)
+            int max = Math.Max(color.R, Math.Max(color.G, color.B));
+            int min = Math.Min(color.R, Math.Min(color.G, color.B));
+            if (black && (stroke || clip.HasValue) && max < 96 && max - min <= 16)
                 content.Append(stroke?"0 0 0 1 K ":"0 0 0 1 k ");
             else content.Append(V(color.R/255f,color.G/255f,color.B/255f)+(stroke?" RG ":" rg "));
             if(stroke) content.Append(N(pen.Width)+" w 1 J 1 j ");
@@ -139,7 +142,7 @@ namespace QslStudio
                 var points=path.PathPoints; var types=path.PathTypes;
                 for(int i=0;i<points.Length;i++) {
                     int kind=types[i]&7;
-                    if(kind==3) {
+                    if (kind == 3 && i + 2 < points.Length) {
                         content.Append(V(points[i].X,points[i].Y,points[i+1].X,points[i+1].Y,points[i+2].X,points[i+2].Y)+" c ");
                         i+=2;
                     } else content.Append(V(points[i].X,points[i].Y)+(kind==0?" m ":" l "));
@@ -150,16 +153,13 @@ namespace QslStudio
         }
         private static byte[] Zlib(Bitmap b, bool alpha)
         {
-            using (var output = new MemoryStream())
+            return Zlib(write =>
             {
-                output.WriteByte(0x78); output.WriteByte(0x9c);
-                uint a = 1, d = 0;
                 var data = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
                 try
                 {
                     var row = new byte[b.Width * (alpha ? 1 : 3)];
                     var pixels = new byte[b.Width * 4];
-                    using (var def = new DeflateStream(output, CompressionMode.Compress, true))
                     for (int y = 0; y < b.Height; y++)
                     {
                         Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, 0, pixels.Length);
@@ -168,11 +168,27 @@ namespace QslStudio
                             if (alpha) row[j++] = pixels[x+3];
                             else { row[j++] = pixels[x+2]; row[j++] = pixels[x+1]; row[j++] = pixels[x]; }
                         }
-                        foreach (byte v in row) { a = (a + v) % 65521u; d = (d + a) % 65521u; }
-                        def.Write(row, 0, row.Length);
+                        write(row);
                     }
                 }
                 finally { b.UnlockBits(data); }
+            });
+        }
+
+        private static byte[] Zlib(Action<Action<byte[]>> produce)
+        {
+            using (var output = new MemoryStream())
+            {
+                output.WriteByte(0x78); output.WriteByte(0x9c);
+                uint a = 1, d = 0;
+                using (var def = new DeflateStream(output, CompressionMode.Compress, true))
+                {
+                    produce(chunk =>
+                    {
+                        foreach (byte v in chunk) { a = (a + v) % 65521u; d = (d + a) % 65521u; }
+                        def.Write(chunk, 0, chunk.Length);
+                    });
+                }
                 output.WriteByte((byte)(d >> 8)); output.WriteByte((byte)d);
                 output.WriteByte((byte)(a >> 8)); output.WriteByte((byte)a);
                 return output.ToArray();
