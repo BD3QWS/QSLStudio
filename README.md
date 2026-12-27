@@ -42,4 +42,4 @@
 
 项目由 BD3QWS 发起并维护。
 
-**共创者**：OpenAI Codex、Google Antigravity、Anthropic Claude。
+**共创者**：[OpenAI Codex](https://github.com/codex)、[Google Antigravity](https://antigravity.google/)、[Anthropic Claude](https://github.com/claude)。
